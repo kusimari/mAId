@@ -1137,3 +1137,6 @@ this initiative.
   lets the person later have saves land without an explicit yes. This
   replaces the ringmaster's ruling that in-session saves count · stream 17,
   reviewed as its own PR
+- Ruling (user, 2026-12-01, stream 17 planning): "new rule: ..." counts
+  as the person's own yes; the agent shows the saved text back. The paid
+  budget is raised to 35 for stream 17's three runs
