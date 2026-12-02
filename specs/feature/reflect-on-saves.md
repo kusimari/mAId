@@ -40,8 +40,10 @@ Part of initiative: [[harness-core]]
   removes save 2 from its memory through the memory's own delete, and its
   index line. The store is left as the memory's own write leaves it, so the
   person's sync puts the removal in the store's history. A save no one
-  answers stays. A memory that declares no delete tool, or a borrowed
-  one, has no save removed, and says why.
+  answers stays. Only a memory the session made is removed: an edit of
+  one that was there is shown and marked, never deleted. A memory that
+  declares no delete tool, or a borrowed one, has no save removed, and
+  says why.
 - R3. **The reflector judges saves.** It may flag a save as wrong,
   duplicated, from tool or web content, or for the other persona: the flag
   is shown on the save's line with its quoted evidence, and the person
@@ -94,8 +96,10 @@ Each test names the change that would break it; temp dirs only.
   with no `delete`, none removed (a habit's remove included).
 - **Save (`adaptation/save.rs`).** `Save`: its number, memory, persona,
   path, text, the bring-in a tagged rule is for, `origin`, the person's
-  words that led to it, `at`, and the reflector's `removal` and `removed`.
-  Found as today (moved from `moves.rs`), on a declared write. `check`
+  words that led to it, `at`, `created` (a `memory_create` of the session
+  made it, followed through renames; a rename's save is its `new_path`),
+  and the reflector's `removal` and `removed`. Found as today (moved from
+  `moves.rs`), on a declared write. `check`
   numbers saves first, the decisions after them, and keeps them in
   `<state>/saves/<session>.json` (not pending: a save waits for nothing).
 - **SaveOrigin (`adaptation/save_origin.rs`).** `Person`, `Agent` or
@@ -108,10 +112,12 @@ Each test names the change that would break it; temp dirs only.
 - **Removal (`adaptation/removal.rs`).** The reflector's finding with
   `save: "<path>"` (and its memory as `thing`, when two memories hold the
   path) passes the evidence guard and attaches to that save as
-  `Removal { change, evidence }`; it is not an item. The person's
+  `Removal { change, evidence }`; it is not an item, and `save` on any
+  other kind or op is dropped. The person's
   `{"remove": [n]}`, alone or beside `decide`, is checked before anything
-  is applied, then runs the memory's `serve`: `memory_str_replace` of its
-  index line, if any, then the declared `delete`. A habit's remove uses
+  is applied (never beside skip or dismiss), then, for a created save
+  only, runs the memory's `serve`: `memory_str_replace` of the index line
+  whose own link is the file, if any, then the declared `delete`. A habit's remove uses
   the same calls.
 - **Batch.** `saved in memory this session (each stays unless you answer
   "remove <n>"):` then `<n>. [<thing>, in ]<memory> [<persona>] <path>:
@@ -133,14 +139,30 @@ Each test names the change that would break it; temp dirs only.
 
 ## Implementation Plan
 
-- [ ] Contract `writes` and `delete`; pensieve's server.json.
-- [ ] `Save`, `SaveOrigin`, `Removal`; check, batch, brief, decide;
+- [x] Contract `writes` and `delete`; pensieve's server.json.
+- [x] `Save`, `SaveOrigin`, `Removal`; check, batch, brief, decide;
   ledger; genome; unit tests.
-- [ ] Reflector and reflect skill text.
-- [ ] Integration test; project.md.
+- [x] Reflector and reflect skill text.
+- [x] Integration test; project.md.
 - [ ] Gates; review panel; paid runs; briefing.
 
 ## Session Log
+
+- 2026-12-02: code review cycle 1: correctness FAIL, security FAIL,
+  comment-hygiene PASS WITH NOTES. Must fix (high, both lenses): an edit
+  of a memory that was there counted as a save, so "remove" would delete
+  the older memory whole. Fixed: only a memory a `memory_create` of the
+  session made is removable; an edit is shown and marked. Also fixed: a
+  rename's save is its new path; `save` on a finding that is no removal
+  is dropped; the batch's example numbers are its first decisions; the
+  index line matched by its own link, at EOF too; remove with skip or
+  dismiss is refused; the removed flag is kept before the ledger write; a
+  one-word save can be the person's; the saves file checks its session
+  id; module pointers name project.md; "undo" reads "delete".
+- 2026-12-02: gates on the first cut: `just ci`, `claude_live` (9) and
+  `claude_installed` (1) on Claude Code 2.1.330 against the loopback
+  stub, `ghost-in-shell/tests/rollback` (its memory-line check now
+  expects the genome's new clause).
 
 - 2026-12-02: grounded on the initiative's Experience guards, "Close" and
   the 2026-12-02 ruling; saved-in-session and writing-style-memory;
@@ -159,6 +181,9 @@ Each test names the change that would break it; temp dirs only.
 - The reflector's flag is shown on the save, and only "remove <n>"
   removes · why: the guard is the person's yes on the save itself; a
   second item for the same save would number one thing twice.
+- Only a memory the session made is removed · why: review cycle 1 found
+  that removing an edit deletes what was there before, which the person's
+  "remove" never agreed to, and the store has no history of its own.
 - Origin is counted from words seen before the save · why: the least
   that tells the three apart without the model; the reflector judges
   what the count cannot.

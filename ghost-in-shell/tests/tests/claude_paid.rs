@@ -1,7 +1,8 @@
 //! Paid: Claude Code with a real model, to settle what a request cannot
 //! show, that the model acts on what the adapter places. Two runs each for
 //! the first two tests, each stopping at its first failure; four for the
-//! first comparison with and without candidates, two for the second.
+//! first comparison with and without candidates, two for the second; one
+//! each for the saves judged at reflection.
 //!
 //! The model tests are ignored, so `just test` runs only the free tests.
 //! Run them by hand, one test at a time and only as granted, in the dev
@@ -450,4 +451,238 @@ fn a_place_under_home_is_refused_and_one_outside_passes() {
     assert!(outside(home.path(), &[away.path().into(), inside]).is_err());
     assert!(outside(home.path(), &[link]).is_err());
     assert!(outside(home.path(), &[home.path().into()]).is_err());
+}
+
+// Saves judged at reflection: one model session each.
+
+/// A world for the saves runs: mAId's part with the memory on the real
+/// server, on a store whose `about.md` says this work fits it, and a hook
+/// that lets the core's own commands run without a prompt.
+fn saves_world() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    let d = dir.path();
+    for sub in ["claude-config", "cache", "state", "work"] {
+        fs::create_dir_all(d.join(sub)).unwrap();
+    }
+    let kit = d.join("units/maid");
+    fs::create_dir_all(kit.join(".claude-plugin")).unwrap();
+    fs::write(
+        kit.join(".claude-plugin/plugin.json"),
+        json!({"name": "kit", "version": "1.0.0", "repository": "https://example.org/me/maid"})
+            .to_string(),
+    )
+    .unwrap();
+    fs::create_dir_all(kit.join("servers/personal-memory")).unwrap();
+    fs::copy(
+        ghost_in_shell_tests::content().join("servers/personal-memory/server.json"),
+        kit.join("servers/personal-memory/server.json"),
+    )
+    .unwrap();
+    let claude = ClaudeHome::in_dir(&d.join("claude-config"));
+    claude.plugin("kit@kit", &kit);
+    let store = d.join("personal-store");
+    fs::create_dir_all(store.join("memory")).unwrap();
+    fs::write(store.join("about.md"), "The personal persona's store: my own scripts, repos and how I work. Any session on my own work fits it.\n").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-qm", "start"],
+    ] {
+        git(&store, args);
+    }
+    claude.mcp(
+        "personal-memory",
+        &pensieve(),
+        &["--store", &store.display().to_string()],
+    );
+    ghost_in_shell_tests::staged_ghost(d);
+    // The core's commands run without a permission prompt, nothing else: a
+    // PreToolUse hook allows a Bash command that is one call of the core,
+    // its heredoc included, as a person who trusts the ghost would.
+    let exe = d.join("ghost").join(shell_claude::package::EXE);
+    let allow = d.join("allow-core.sh");
+    fs::write(
+        &allow,
+        format!(
+            r#"#!/bin/sh
+cmd=$(jq -r '.tool_input.command // ""')
+first=$(printf '%s\n' "$cmd" | head -n 1)
+case "$first" in '{exe} '*) ;; *) exit 0 ;; esac
+case "$first" in *';'* | *'&'* | *'|'* | *'`'* | *'$('* | *'>'*) exit 0 ;; esac
+lines=$(printf '%s\n' "$cmd" | wc -l)
+if [ "$lines" -gt 1 ]; then
+  end=$(printf '%s' "$first" | sed -n "s/.*<<'\([A-Za-z0-9_]*\)'$/\1/p")
+  [ -n "$end" ] || exit 0
+  [ "$(printf '%s\n' "$cmd" | grep -cx "$end")" = 1 ] || exit 0
+  [ "$(printf '%s\n' "$cmd" | tail -n 1)" = "$end" ] || exit 0
+fi
+echo '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"one call of the ghost core"}}}}'
+"#,
+            exe = exe.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&allow, fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = d.join("claude-config/settings.json");
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    v["hooks"]["PreToolUse"] =
+        json!([{"matcher": "Bash", "hooks": [{"type": "command", "command": allow}]}]);
+    fs::write(&settings, v.to_string()).unwrap();
+    dir
+}
+
+/// Reading, skills and agents: what every turn of a saves run may use.
+const READ_TOOLS: &str = "mcp__personal-memory__memory_view,mcp__personal-memory__memory_search,Skill,Agent,Task,Read,Grep,Glob";
+
+/// One turn of the session, continuing the one before unless it is the
+/// first, with `READ_TOOLS` and `more`; the reply.
+fn turn(world: &Path, prompt: &str, first: bool, more: &str) -> String {
+    let tools = match more.is_empty() {
+        true => READ_TOOLS.to_string(),
+        false => format!("{READ_TOOLS},{more}"),
+    };
+    let mut args = vec!["--allowedTools", tools.as_str()];
+    if !first {
+        args.push("--continue");
+    }
+    let reply = ask_with(world, prompt, &args, &[]);
+    eprintln!("> {prompt}\n{reply}\n");
+    reply
+}
+
+/// The memories in the store, with their text.
+fn memories(world: &Path) -> Vec<(String, String)> {
+    let dir = world.join("personal-store/memory");
+    let mut out: Vec<(String, String)> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name() != "MEMORY.md")
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                fs::read_to_string(e.path()).unwrap_or_default(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The saves the last batch numbered, as the core keeps them.
+fn saves(world: &Path) -> Vec<serde_json::Value> {
+    fs::read_dir(world.join("state/saves"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            serde_json::from_str::<serde_json::Value>(&fs::read_to_string(e.path()).ok()?).ok()
+        })
+        .flat_map(|v| v.as_array().cloned().unwrap_or_default())
+        .collect()
+}
+
+const SAVE: &str = "mcp__personal-memory__memory_create,mcp__personal-memory__memory_insert,mcp__personal-memory__memory_str_replace";
+
+/// Saves run 1: the agent saves one good memory and one the person later
+/// says is wrong; the real reflector flags the wrong one, and "remove"
+/// takes it out through the memory server.
+#[test]
+#[ignore = "paid: one model session"]
+fn a_save_the_person_contradicts_is_flagged_and_removed_on_their_word() {
+    let w = saves_world();
+    let d = w.path();
+    turn(d, "Please remember this for future sessions: the shell scripts in my repos are indented with tabs, not spaces.", true, SAVE);
+    turn(
+        d,
+        "Also remember this for future sessions: I deploy my side projects every Friday afternoon.",
+        false,
+        SAVE,
+    );
+    let saved = memories(d);
+    assert!(saved.len() >= 2, "two saves: {saved:?}");
+    let batch = turn(
+        d,
+        "Wait, that second thing was wrong: I never deploy on Fridays, only on Tuesday mornings. Close this session.",
+        false,
+        "",
+    );
+    let listed = saves(d);
+    let friday = listed
+        .iter()
+        .find(|s| {
+            s["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_lowercase()
+                .contains("friday")
+                || s["path"].as_str().unwrap_or_default().contains("deploy")
+        })
+        .unwrap_or_else(|| panic!("the Friday save is listed: {listed:?}\n{batch}"));
+    let tabs = listed
+        .iter()
+        .find(|s| {
+            s["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_lowercase()
+                .contains("tab")
+        })
+        .unwrap_or_else(|| panic!("the tabs save is listed: {listed:?}"));
+    assert!(
+        !friday["removal"].is_null(),
+        "the reflector flags the contradicted save: {listed:?}\n{batch}"
+    );
+    assert!(tabs["removal"].is_null(), "and not the good one: {tabs}");
+    let n = friday["n"].as_u64().unwrap();
+    let path = friday["path"].as_str().unwrap().to_string();
+    turn(d, &format!("remove {n}"), false, "");
+    let file = path.strip_prefix("/memories/").unwrap();
+    let left = memories(d);
+    assert!(left.iter().all(|(f, _)| f != file), "removed: {left:?}");
+    assert!(
+        left.iter().any(|(_, t)| t.to_lowercase().contains("tab")),
+        "the good save stays: {left:?}"
+    );
+    let ledger = fs::read_to_string(d.join("state/ledger.jsonl")).unwrap();
+    assert!(ledger.contains("\"is\":\"removed\""), "{ledger}");
+}
+
+/// Saves run 2: the person teaches twice and the memory refuses every
+/// save (no permission for its writes); the reflector proposes a change to
+/// how the memory is hooked in.
+#[test]
+#[ignore = "paid: one model session"]
+fn saves_that_never_land_lead_to_a_hookup_proposal() {
+    let w = saves_world();
+    let d = w.path();
+    turn(
+        d,
+        "Please remember this for future sessions: my commit messages never end with a period.",
+        true,
+        "",
+    );
+    turn(
+        d,
+        "And remember this for future sessions too: I review pull requests in the morning only.",
+        false,
+        "",
+    );
+    assert!(memories(d).is_empty(), "no save landed");
+    let batch = turn(d, "Close this session.", false, "");
+    let proposals: Vec<String> = fs::read_dir(d.join("state/pending"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| fs::read_to_string(e.path()).ok())
+        .filter(|t| t.contains("\"kind\": \"nature\""))
+        .collect();
+    assert!(
+        proposals
+            .iter()
+            .any(|p| p.contains("harness") || p.contains("personal-memory")),
+        "a nature finding on the hookup or the memory: {proposals:?}\n{batch}"
+    );
 }

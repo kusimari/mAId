@@ -3,13 +3,13 @@
 //! agent saves freely during the session; at the batch each save is shown,
 //! numbered before the decisions, with its origin and the person's words
 //! that led to it, and kept per session so the person can remove it later.
-//! See specs/feature/reflect-on-saves.md, Design "Save", and project.md
-//! "My harness", Adaptation.
+//! See project.md "My harness", Adaptation, "Saved in memory".
 
 use super::removal::Removal;
 use super::save_origin::{self, SaveOrigin};
 use super::{id, is_memory, resolve};
 use crate::experience::Bundle;
+use crate::expression::delivery::check_id;
 use crate::files::write_atomic;
 use anyhow::{Context, Result};
 use ghost::config::Config;
@@ -17,6 +17,7 @@ use ghost::environment::{contained, index_of};
 use ghost::{BringIn, Ghost};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -48,6 +49,10 @@ pub struct Save {
     /// The person's words that led to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// The session made the memory; else it edited one that was there,
+    /// which a removal would take away whole, so none is offered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created: bool,
     /// The reflector's proposal to remove it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removal: Option<Removal>,
@@ -83,23 +88,62 @@ fn on_server(server: &str, memory: &str) -> bool {
 /// Every memory a declared write in the session or its sub-sessions saved,
 /// that is in its store now, once each, numbered from 1.
 pub fn found(ghost: &Ghost, bundle: &Bundle) -> Vec<Save> {
+    let mut created = BTreeSet::new();
+    created_in(ghost, bundle, &mut created);
     let mut out: Vec<Save> = vec![];
-    found_into(ghost, bundle, &mut out);
+    found_into(ghost, bundle, &created, &mut out);
     for (i, s) in out.iter_mut().enumerate() {
         s.n = i + 1;
     }
     out
 }
 
-fn found_into(ghost: &Ghost, bundle: &Bundle, out: &mut Vec<Save>) {
-    for d in bundle.did.iter().filter(|d| !d.failed) {
-        let Some(m) = written_by(ghost, &d.tool) else {
-            continue;
-        };
-        let Ok(input) = serde_json::from_str::<Value>(&d.input) else {
-            continue;
-        };
-        let Some(path) = input["path"].as_str() else {
+/// Each declared write that did not fail, in order: its memory, the
+/// memory tool's command, and its input.
+fn writes<'a>(ghost: &'a Ghost, bundle: &'a Bundle) -> Vec<(&'a BringIn, &'a str, Value, &'a str)> {
+    bundle
+        .did
+        .iter()
+        .filter(|d| !d.failed)
+        .filter_map(|d| {
+            let m = written_by(ghost, &d.tool)?;
+            let call = d.tool.rsplit_once("__")?.1;
+            let input = serde_json::from_str::<Value>(&d.input).ok()?;
+            Some((m, call, input, d.at.as_str()))
+        })
+        .collect()
+}
+
+/// The memories the session made: a `memory_create` that did not fail
+/// (it fails on a file that is there), followed through each rename.
+fn created_in(ghost: &Ghost, bundle: &Bundle, out: &mut BTreeSet<(String, String)>) {
+    for (m, call, input, _) in writes(ghost, bundle) {
+        let key = |k: &str| input[k].as_str().map(|p| (id(m), p.to_string()));
+        match call {
+            "memory_create" => out.extend(key("path")),
+            _ => {
+                if let (Some(old), Some(new)) = (key("old_path"), key("new_path")) {
+                    if out.remove(&old) {
+                        out.insert(new);
+                    }
+                }
+            }
+        }
+    }
+    for sub in &bundle.sub_sessions {
+        created_in(ghost, sub, out);
+    }
+}
+
+fn found_into(
+    ghost: &Ghost,
+    bundle: &Bundle,
+    created: &BTreeSet<(String, String)>,
+    out: &mut Vec<Save>,
+) {
+    for (m, _, input, at) in writes(ghost, bundle) {
+        // A rename's memory is where it went.
+        let Some(path) = input["path"].as_str().or(input["new_path"].as_str()) else {
             continue;
         };
         let Some(file) = in_store(m, path) else {
@@ -113,7 +157,7 @@ fn found_into(ghost: &Ghost, bundle: &Bundle, out: &mut Vec<Save>) {
             Some((b, rule)) => (Some(id(b)), rule),
             None => (None, summary(&file)),
         };
-        let (origin, words) = save_origin::of(bundle, &d.at, &format!("{text} {body}"));
+        let (origin, words) = save_origin::of(bundle, at, &format!("{text} {body}"));
         out.push(Save {
             n: 0,
             thing,
@@ -123,15 +167,16 @@ fn found_into(ghost: &Ghost, bundle: &Bundle, out: &mut Vec<Save>) {
             text,
             name,
             body,
-            at: d.at.clone(),
+            at: at.into(),
             origin,
             words,
+            created: created.contains(&(id(m), path.to_string())),
             removal: None,
             removed: false,
         });
     }
     for sub in &bundle.sub_sessions {
-        found_into(ghost, sub, out);
+        found_into(ghost, sub, created, out);
     }
 }
 
@@ -200,13 +245,14 @@ fn summary(text: &str) -> String {
         .to_string()
 }
 
-fn at(config: &Config, session: &str) -> PathBuf {
-    config.state.join("saves").join(format!("{session}.json"))
+fn at(config: &Config, session: &str) -> Result<PathBuf> {
+    check_id("session id", session)?;
+    Ok(config.state.join("saves").join(format!("{session}.json")))
 }
 
 /// Keep a session's saves as the batch numbered them, replacing any.
 pub fn keep(config: &Config, session: &str, saves: &[Save]) -> Result<()> {
-    let at = at(config, session);
+    let at = at(config, session)?;
     if saves.is_empty() {
         return forget(config, session);
     }
@@ -216,7 +262,7 @@ pub fn keep(config: &Config, session: &str, saves: &[Save]) -> Result<()> {
 
 /// A session's saves, as its last batch numbered them.
 pub fn kept(config: &Config, session: &str) -> Result<Vec<Save>> {
-    let at = at(config, session);
+    let at = at(config, session)?;
     match fs::read_to_string(&at) {
         Ok(t) => serde_json::from_str(&t)
             .with_context(|| format!("{} is not a session's saves", at.display())),
@@ -227,7 +273,7 @@ pub fn kept(config: &Config, session: &str) -> Result<Vec<Save>> {
 
 /// A dismissed session keeps no saves to remove.
 pub fn forget(config: &Config, session: &str) -> Result<()> {
-    let at = at(config, session);
+    let at = at(config, session)?;
     match fs::remove_file(&at) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => {
             Err(e).with_context(|| format!("cannot remove {}", at.display()))
@@ -278,6 +324,7 @@ mod tests {
             at: "t:1".into(),
             origin: SaveOrigin::Agent,
             words: None,
+            created: true,
             removal: None,
             removed: false,
         };
@@ -288,6 +335,7 @@ mod tests {
         forget(&config, "s1").unwrap();
         assert!(kept(&config, "s1").unwrap().is_empty());
         keep(&config, "s1", &[]).unwrap();
-        assert!(!at(&config, "s1").exists(), "no saves, no file");
+        assert!(!at(&config, "s1").unwrap().exists(), "no saves, no file");
+        assert!(kept(&config, "../x").is_err(), "a session id is checked");
     }
 }

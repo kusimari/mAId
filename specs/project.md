@@ -864,8 +864,8 @@ sub-agent's prompt is its dispatcher's words, and a command's output in
 the person's turn is tool content.
 
 **Saved in memory, judged at reflection, and rules moved into the
-bring-in.** The agent saves to memory freely in the session (the user's
-ruling, 2026-12-02); reflection judges what went there. The batch lists
+bring-in.** The agent saves to memory freely in the session; reflection
+judges what went there. The batch lists
 every memory this session saved in a persona's memory, numbered before
 the decisions: a call that did not fail to a tool its declaration names in
 `writes`, in the session or a sub-session, on a memory bring-in's server
@@ -878,13 +878,17 @@ description), its origin and the person's words that led to it. The origin
 the tool results before the call: the person's when their best turn holds
 at least a third (2 at least) and as many as any tool result, else tool
 or web content when one does, else the agent's own; the words shown are
-that turn, else the person's last before it. The saves are kept per
+that turn, else the person's last before it (a sub-agent's save has its
+own turns, so none). The saves are kept per
 session under `<state>/saves/`, not as pending items, so a save waits for
 nothing and the session settles as before. The reflector may flag a save
 (a finding with `save`, its path), checked as any finding and shown on the
 save's line with its evidence; only the person's `{"remove": [<n>]}`,
-alone or beside `decide`, removes one (`removal.rs`): every number checked
-first, then the memory's `serve` takes out its index line
+alone or beside `decide` (never with skip or dismiss), removes one
+(`removal.rs`), and only a memory the session made (a `memory_create`
+that did not fail, followed through renames; a rename's save is its
+`new_path`): an edit of one that was there is shown, never removed.
+Every number is checked first, then the memory's `serve` takes out its index line
 (`memory_str_replace`) and the file (the declared `delete`); a borrowed
 memory, or one with no `delete`, removes nothing and says why. The
 reflector also proposes a nature finding when the saves show a pattern:

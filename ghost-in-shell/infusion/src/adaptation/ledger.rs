@@ -448,6 +448,7 @@ mod tests {
             at: "t:1".into(),
             origin: crate::adaptation::SaveOrigin::Agent,
             words: None,
+            created: true,
             removal: None,
             removed: false,
         }

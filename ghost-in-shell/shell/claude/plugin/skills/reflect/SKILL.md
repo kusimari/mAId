@@ -76,8 +76,8 @@ on.
      the session stops waiting)
    - per item, "1 and 3 yes, 2 no": `{"decide": {"1": "yes", "2": "no", "3": "yes"}}`
    - a persona for an item, "4 is work": `{"decide": {"4": {"persona": "work"}}}`
-   - undo a save, "remove 2": `{"remove": [2]}`, beside any of the above
-     when the person says both ("ok, remove 2": `{"decide": "ok", "remove": [2]}`)
+   - delete a memory the session saved, "remove 2": `{"remove": [2]}`,
+     beside "ok", "none" or per item when the person says both ("ok, remove 2": `{"decide": "ok", "remove": [2]}`)
 
    Show what the core says it applied, and say how many items are left
    if any.

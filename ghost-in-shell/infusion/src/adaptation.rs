@@ -381,7 +381,11 @@ pub fn check(
             continue;
         }
         if f.save.is_some() {
-            if let Err(why) = removal::propose(ghost, &mut saved, &f) {
+            let why = match (f.kind, f.op) {
+                (Kind::Habit, Op::Remove) => removal::propose(ghost, &mut saved, &f).err(),
+                _ => Some("save is only for a removal (kind habit, op remove)".into()),
+            };
+            if let Some(why) = why {
                 dropped.push(drop(why));
             }
             continue;
@@ -871,8 +875,9 @@ pub fn batch(session: &str, saved: &[Save], items: &[Pending], dropped: &[Droppe
     let mut s = String::new();
     let remove = match saved.is_empty() {
         true => "",
-        false => " Answer \"remove <n>\" to undo a save.",
+        false => " Answer \"remove <n>\" to delete a memory this session made.",
     };
+    let first = items.first().map_or(1, |p| p.n);
     match items.len() {
         0 => {
             let _ = writeln!(s, "Reflection on {session}: nothing to decide.{remove}");
@@ -880,7 +885,8 @@ pub fn batch(session: &str, saved: &[Save], items: &[Pending], dropped: &[Droppe
         n => {
             let _ = writeln!(
                 s,
-                "Reflection on {session}: {n} to decide. Answer \"ok\" for every item not marked \"answer it\", or per item (\"1 yes, 2 no\"), or \"none\", or \"skip\" to leave this session out.{remove}"
+                "Reflection on {session}: {n} to decide. Answer \"ok\" for every item not marked \"answer it\", or per item (\"{first} yes, {} no\"), or \"none\", or \"skip\" to leave this session out.{remove}",
+                first + 1
             );
         }
     }
@@ -941,6 +947,9 @@ fn save_line(v: &Save) -> String {
             "; the reflector proposes removing it: {}{quote}",
             r.change
         );
+    }
+    if !v.created {
+        line.push_str(" (an edit of a memory that was there: not removed here)");
     }
     if v.removed {
         line.push_str(" (removed)");
@@ -1534,6 +1543,11 @@ fn briefed(ctx: &Infusion, call: &Call) -> Result<Bundle> {
 pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     let input = &call.input;
     let ghost = ctx.shell.ghost(None)?;
+    if !input["remove"].is_null() && (!input["dismiss"].is_null() || input["decide"] == "skip") {
+        anyhow::bail!(
+            "remove goes with a decision, not with skip or dismiss: send it on its own first"
+        );
+    }
     let item = if !input["dismiss"].is_null() {
         let sessions: Vec<String> = match &input["dismiss"] {
             Value::String(s) if s == "all" => sleep::waiting(&ctx.config)?
@@ -1587,6 +1601,8 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
                 .collect::<Result<_>>()?,
             other => anyhow::bail!("remove is a list of save numbers, not {other}"),
         };
+        // Every number is checked before anything is applied, so a bad one
+        // changes nothing.
         let saves = save::kept(&ctx.config, session)?;
         if let Some(n) = numbers.iter().find(|n| !saves.iter().any(|s| s.n == **n)) {
             anyhow::bail!("no save {n} of session {session}: \"remove\" takes a save's number");

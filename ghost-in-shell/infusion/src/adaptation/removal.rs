@@ -2,8 +2,10 @@
 //! own server: its index line, then the tool its declaration names as
 //! `delete`. The reflector may propose removing a save (a finding naming
 //! it with `save`), shown on the save's line; only the person's "remove
-//! <n>" removes it. A habit's remove goes the same way. See
-//! specs/feature/reflect-on-saves.md, Design "Removal".
+//! <n>" removes it, and only a memory the session made: an edit of one
+//! that was there would take away what was there before. A habit's remove
+//! goes the same way. See project.md "My harness", Adaptation, "Saved in
+//! memory".
 
 use super::save::{self, Save};
 use super::{id, is_memory, memory, resolve, Evidence, Finding, Outcome};
@@ -101,14 +103,25 @@ pub fn calls(index: &Path, file: &str, delete: &str) -> Result<Vec<(String, Valu
         Err(e) => return Err(e).with_context(|| format!("cannot read {}", index.display())),
     };
     let mut out = vec![];
-    if let Some(line) = current.lines().find(|l| l.contains(&format!("]({rel})"))) {
+    // The line whose own link is the file, with its newline when it has
+    // one; a line that only mentions it is another memory's.
+    if let Some(line) = current
+        .split_inclusive('\n')
+        .find(|l| first_link(l) == Some(rel))
+    {
         out.push((
             "memory_str_replace".to_string(),
-            json!({"path": format!("{}/{name}", memory::ROOT), "old_str": format!("{line}\n"), "new_str": ""}),
+            json!({"path": format!("{}/{name}", memory::ROOT), "old_str": line, "new_str": ""}),
         ));
     }
     out.push((delete.to_string(), json!({"path": file})));
     Ok(out)
+}
+
+/// An index line's first link target: `- [Title](<target>) - hook`.
+fn first_link(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once("](")?;
+    rest.split_once(')').map(|(t, _)| t)
 }
 
 /// Remove the person's numbered saves of `session`, each through its
@@ -129,26 +142,33 @@ pub fn remove(
     let mut out = vec![];
     for n in numbers {
         let s = saves.iter_mut().find(|s| s.n == *n).expect("checked");
-        let result = match s.removed {
-            true => Ok("already"),
-            false => remove_one(ghost, s).map(|()| "removed"),
+        let result = match (s.removed, s.created) {
+            (true, _) => Ok("already"),
+            (false, false) => Err(format!(
+                "{} was there before this session, which only edited it; remove would delete it whole",
+                s.path
+            )),
+            (false, true) => remove_one(ghost, s).map(|()| "removed"),
         };
         let (outcome, text) = match result {
             Ok(o) => (o, s.path.clone()),
             Err(why) => ("failed", why),
         };
+        let (memory, path) = (s.memory.clone(), s.path.clone());
         if outcome == "removed" {
+            // Kept before the ledger, so a removal that happened is never
+            // tried again.
             s.removed = true;
-            super::ledger::removed(config, session, &s.memory, &s.path)?;
+            save::keep(config, session, &saves)?;
+            super::ledger::removed(config, session, &memory, &path)?;
         }
         out.push(Outcome {
             n: *n,
-            thing: s.memory.clone(),
+            thing: memory,
             outcome: outcome.into(),
             text,
         });
     }
-    save::keep(config, session, &saves)?;
     Ok(out)
 }
 
@@ -190,6 +210,12 @@ mod tests {
                 ),
                 ("forget".to_string(), json!({"path": "/memories/b.md"})),
             ]
+        );
+        fs::write(&index, "- [A](a.md) - see [B](b.md)\n- [B](b.md) - b").unwrap();
+        let last = calls(&index, "/memories/b.md", "forget").unwrap();
+        assert_eq!(
+            last[0].1["old_str"], "- [B](b.md) - b",
+            "its own line, not one that links it later; a last line with no newline"
         );
         let none = calls(&index, "/memories/c.md", "forget").unwrap();
         assert_eq!(none.len(), 1, "no index line, only the delete");

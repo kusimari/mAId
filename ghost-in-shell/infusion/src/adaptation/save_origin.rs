@@ -2,7 +2,7 @@
 //! agent's own, or tool or web content, told from the words seen in the
 //! session before the save's call. The batch shows it beside each save so
 //! the person can judge it; the reflector judges what this count cannot.
-//! See specs/feature/reflect-on-saves.md, Design "SaveOrigin".
+//! See project.md "My harness", Adaptation, "Saved in memory".
 
 use crate::experience::{squash, Bundle, Who};
 use serde::{Deserialize, Serialize};
@@ -92,7 +92,10 @@ pub fn of(bundle: &Bundle, call: &str, text: &str) -> (SaveOrigin, Option<String
         .map(|t| (cover(t), t))
         .max_by_key(|(n, _)| *n);
     let t = tool.map(cover).max().unwrap_or(0);
-    let need = (want.len().div_ceil(3)).max(2);
+    // A third of its words, at least 2 so one shared word is no match, or
+    // all of them when it has fewer. The person wins a tie: their words
+    // led, and a page that repeats them does not make it the page's.
+    let need = want.len().div_ceil(3).max(2).min(want.len()).max(1);
     let p = best.map_or(0, |(n, _)| n);
     let origin = if p >= need && p >= t {
         SaveOrigin::Person
@@ -204,6 +207,17 @@ mod tests {
         assert_eq!(words.as_deref(), Some("fix the release script"));
         let (_, none) = of(&session(), "other:9", "anything at all here");
         assert_eq!(none, None, "another file's turns are not before it");
+    }
+
+    #[test]
+    fn the_person_wins_a_tie_and_a_one_word_save_can_be_theirs() {
+        let mut s = session();
+        s.said[1].text = "commit subjects in the imperative mood".into();
+        let (o, _) = of(&s, "t:7", "Commit subjects in the imperative mood");
+        assert_eq!(o, SaveOrigin::Person, "the page says it too");
+        s.said[0].text = "always rebase".into();
+        let (o, _) = of(&s, "t:2", "Rebase");
+        assert_eq!(o, SaveOrigin::Person);
     }
 
     #[test]

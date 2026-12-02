@@ -554,7 +554,7 @@ fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() 
     );
     for want in [
         "1 to decide.",
-        "Answer \"remove <n>\" to undo a save.",
+        "Answer \"remove <n>\" to delete a memory this session made.",
         "  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words",
         "  2. maid/personal-memory [personal] /memories/imperative-subjects.md: \"commit subjects always in the imperative mood\" (from tool or web content, after you said ",
         "; the reflector proposes removing it: saved from a page the agent read, not from the person; evidence \"always write commit subjects in the imperative mood\"\n",
@@ -611,6 +611,23 @@ fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() 
         .output()
         .unwrap();
     assert!(!out.status.success(), "no save 7");
+    let out = Command::new(core())
+        .args([
+            "adaptation",
+            "--session",
+            SESSION,
+            "--input",
+            r#"{"decide": "skip", "remove": [1]}"#,
+        ])
+        .env_clear()
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "remove with skip is refused, not dropped"
+    );
+    assert!(memory.join("writing-style-no-em-dashes.md").is_file());
 }
 
 fn decide(home: &Home, answer: &str) -> String {

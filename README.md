@@ -61,8 +61,9 @@ again until you teach a new rule or an older rules file changes. The
 agent saves to memory freely during the session; the batch lists each
 save, numbered, with where it came from (your words, the agent's own, or
 a tool or page) and what you said before it, and the reflector flags any
-it judges wrong. "remove 2" takes save 2 out through the memory server's
-own delete; a save nobody answers stays. A bring-in you borrowed is never changed;
+it judges wrong. "remove 2" deletes save 2, a memory the session made,
+through the memory server's own delete; an edit of a memory that was
+there is shown, not removed, and a save nobody answers stays. A bring-in you borrowed is never changed;
 what is learned about it becomes a note for its lender. A persona
 habit needs that persona's store: set yours with `just memory-store
 <path>` (see Verbs).
