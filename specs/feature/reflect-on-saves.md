@@ -19,15 +19,15 @@ Part of initiative: [[harness-core]]
 
 ## Handoff
 
-- **Stage:** review
-- **Ready for:** the person's review of the PR into
-  `initiative/harness-core`, then closure
-- **Carry forward:** review cycle 2's fixes and the fixes after paid
-  run 1 (a save shown as written and as now, shell file writes counted)
-  have had no reviewer. A Bash write to a store is not seen (backlog
-  `held-saves-file-writes`).
+- **Stage:** closed
+- **Ready for:** the ringmaster's squash-merge into
+  `initiative/harness-core`
+- **Carry forward:** no reviewer has read the fixes after review cycle
+  2 (the briefing says so first); a Bash write to a store is
+  `backlog/held-saves-file-writes.md`.
 - **Deliberately left:** a directory's rename is not followed (saves
-  under it go unshown); paid run 2 not run, as the ringmaster ruled.
+  under it go unshown, project.md says so); paid run 2 not run, as the
+  ringmaster ruled.
 
 ### Crossings
 <!-- Append one line per crossing. Never edit or delete a line. -->
@@ -36,6 +36,8 @@ Part of initiative: [[harness-core]]
 - dev → review · EXCEPTION · skipping: a third review cycle on the fixes
   after cycle 2 · why: the retry budget is 2; the ringmaster ruled to go
   on and flag it in the briefing
+- review → closure
+- closure → closed
 
 ## Requirements
 
@@ -154,6 +156,14 @@ Each test names the change that would break it; temp dirs only.
 - [x] Gates; review panel; paid runs; briefing.
 
 ## Session Log
+
+- 2026-12-02: closure. Backlog answer (own judgement, under the
+  ringmaster): this stream closes no backlog item and adds
+  `held-saves-file-writes` (a store written through Bash). project.md
+  was updated in dev: Architecture (the contract's `writes` and
+  `delete`, Genome, Adaptation's saves and ledger, Memory) and Layout
+  (`save.rs`, `save_origin.rs`, `removal.rs`); Tech Stack, Testing and
+  Deployment untouched. The initiative spec is the ringmaster's.
 
 - 2026-12-02: review briefing. Fixed its two defects: a `MultiEdit`
   whose edits are apart read as edited since (now each line is
