@@ -155,6 +155,13 @@ Each test names the change that would break it; temp dirs only.
 
 ## Session Log
 
+- 2026-12-02: review briefing. Fixed its two defects: a `MultiEdit`
+  whose edits are apart read as edited since (now each line is
+  checked); a created save whose memory is borrowed or declares no
+  delete was offered for removal (now each save carries why it cannot be
+  removed, and the offer follows it). Gates again: `just ci` (738),
+  rollback, `claude_live`, `claude_installed`.
+
 - 2026-12-02: paid run 1 again (34 of 35, Claude Code 2.1.330 through
   the user's launcher, its world kept at /tmp as evidence): PASS. Two
   saves landed; the contradicting turn, every write denied, changed

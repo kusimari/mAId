@@ -873,7 +873,7 @@ fn remove(p: &Path) -> io::Result<()> {
 /// then one line per item, then what was dropped.
 pub fn batch(session: &str, saved: &[Save], items: &[Pending], dropped: &[Dropped]) -> String {
     let mut s = String::new();
-    let remove = match saved.iter().any(|s| s.created && !s.removed) {
+    let remove = match saved.iter().any(|s| s.kept_because.is_none() && !s.removed) {
         false => "",
         true => " Answer \"remove <n>\" to delete a memory this session made.",
     };
@@ -956,8 +956,8 @@ fn save_line(v: &Save) -> String {
             r.change
         );
     }
-    if !v.created {
-        line.push_str(" (a memory that was there before this session: not removed here)");
+    if let Some(why) = &v.kept_because {
+        let _ = write!(line, " ({why}: not removed here)");
     }
     if v.removed {
         line.push_str(" (removed)");
@@ -1514,10 +1514,10 @@ pub fn brief(
                         .map(|n| format!(", edited since: now \"{n}\""))
                         .unwrap_or_default(),
                     v.origin.label(),
-                    match v.created {
-                        true => "",
-                        false => "; it was there before this session, so it cannot be removed",
-                    }
+                    v.kept_because
+                        .as_deref()
+                        .map(|w| format!("; cannot be removed: {w}"))
+                        .unwrap_or_default()
                 ))
             );
         }

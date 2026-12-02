@@ -1820,3 +1820,52 @@ fn the_shells_own_edit_or_write_on_a_memory_file_is_a_save_never_made_here() {
         ("deploys side projects every Friday afternoon", false)
     );
 }
+
+#[test]
+fn a_multi_edit_still_in_the_file_is_not_edited_since() {
+    let mut w = World::new();
+    let file = w.root.join("store/memory/deploy.md");
+    fs::write(&file, FRIDAY).unwrap();
+    w.bundle.did.push(crate::experience::Did {
+        at: "t:100".into(),
+        tool: "MultiEdit".into(),
+        input: json!({"file_path": file, "edits": [
+            {"old_string": "a", "new_string": "Deploy day"},
+            {"old_string": "b", "new_string": "every Friday afternoon"}]})
+        .to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    });
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(found[0].now, None, "{found:?}");
+    fs::write(&file, "---\nname: x\n---\n\nTuesdays.\n").unwrap();
+    assert!(save::found(&w.ghost, &w.bundle)[0].now.is_some());
+}
+
+#[test]
+fn a_save_its_memory_cannot_delete_is_not_offered_for_removal() {
+    let mut w = World::new();
+    w.save(
+        "mcp__personal-memory__memory_create",
+        AWK,
+        Some(&untagged()),
+    );
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]
+        .as_object_mut()
+        .unwrap()
+        .remove("delete");
+    fs::write(&unit, v.to_string()).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let found = save::found(&ghost, &w.bundle);
+    assert!(found[0].created);
+    let shown = batch("s", &found, &[], &[]);
+    assert!(!shown.contains("Answer \"remove <n>\""), "{shown}");
+    assert!(
+        shown.contains("declares no delete tool: not removed here"),
+        "{shown}"
+    );
+    assert!(save::found(&w.ghost, &w.bundle)[0].kept_because.is_none());
+}

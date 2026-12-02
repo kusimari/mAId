@@ -58,6 +58,10 @@ pub struct Save {
     /// which a removal would take away whole, so none is offered.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub created: bool,
+    /// Why "remove" cannot take it out, when it cannot: it was there
+    /// before, or its memory is borrowed or declares no delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_because: Option<String>,
     /// Its text's hash at the batch: a remove takes only what was shown.
     #[serde(default)]
     pub hash: String,
@@ -182,6 +186,18 @@ fn file_write<'a>(ghost: &'a Ghost, tool: &str, input: &Value) -> Option<(&'a Br
         })
 }
 
+/// Whether `file` still holds an edit's new text: whole, or each of its
+/// lines, since a `MultiEdit`'s edits need not be next to each other.
+fn holds(file: &str, new: &str) -> bool {
+    let file = squash(file);
+    file.contains(&squash(new))
+        || new
+            .lines()
+            .map(squash)
+            .filter(|l| !l.is_empty())
+            .all(|l| file.contains(&l))
+}
+
 /// What a memory text says in its line: a tagged rule's body and its
 /// bring-in, else its description, name or first line.
 fn said(ghost: &Ghost, text: &str) -> (Option<String>, String) {
@@ -253,11 +269,7 @@ fn found_into(
                 let o = format!("{t} {}", parts(whole).1);
                 (t, o, whole.trim() == file.trim())
             }
-            (None, Some(new)) => (
-                squash(new),
-                new.to_string(),
-                squash(&file).contains(&squash(new)),
-            ),
+            (None, Some(new)) => (squash(new), new.to_string(), holds(&file, new)),
             (None, None) => (current.clone(), format!("{current} {body}"), true),
         };
         let now = (!still).then(|| match current == text {
@@ -284,6 +296,10 @@ fn found_into(
             origin,
             words,
             created: created.contains(&(id(m), path.to_string())),
+            kept_because: match created.contains(&(id(m), path.to_string())) {
+                false => Some("a memory that was there before this session".into()),
+                true => super::removal::delete_of(m).err(),
+            },
             hash: hash(&file),
             removal: None,
             removed: false,
@@ -445,6 +461,7 @@ mod tests {
             origin: SaveOrigin::Agent,
             words: None,
             created: true,
+            kept_because: None,
             hash: String::new(),
             removal: None,
             removed: false,
