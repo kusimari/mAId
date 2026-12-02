@@ -19,11 +19,17 @@ Part of initiative: [[harness-core]]
 
 ## Handoff
 
-- **Stage:** dev
-- **Ready for:** the dev loop: code, gates, review panel
-- **Carry forward:** stream 17's `writes` field is reused; its hold, hook,
-  watchdog and answer parser are not.
-- **Deliberately left:** none yet.
+- **Stage:** dev, stopped at paid run 1 (failed)
+- **Ready for:** the ringmaster's call on paid run 1; then the briefing
+  and closure
+- **Carry forward:** free gates and both review cycles pass (no high
+  left). Paid run 1 failed: the agent fixed the contradicted memory
+  itself before the reflection, so nothing wrong was left to flag; the
+  test's tabs selector read the description, which named no "tab"; and a
+  save's origin is counted on its text at the batch, so an edited or
+  generically described save reads as the agent's own.
+- **Deliberately left:** a directory's rename is not followed (saves
+  under it go unshown); paid run 2 not run.
 
 ### Crossings
 <!-- Append one line per crossing. Never edit or delete a line. -->
@@ -147,6 +153,18 @@ Each test names the change that would break it; temp dirs only.
 - [ ] Gates; review panel; paid runs; briefing.
 
 ## Session Log
+
+- 2026-12-02: paid run 1 of 2 (Claude Code 2.1.330 through the user's
+  launcher, isolated under /tmp; nothing of the run under HOME): FAIL.
+  Two saves landed (tabs, Friday deploys). On "that was wrong ... Close
+  this session" the agent first edited the deploy memory to Tuesdays
+  (it held only the create, insert and str_replace tools in earlier
+  turns; this turn's own list did not include them, so how is not
+  checked), then ran the reflection. The batch listed both saves,
+  created, origins person and agent; the reflector flagged neither,
+  which fits a memory already corrected. The test then failed on its own
+  selector (the tabs save's description has no "tab"). Stopped there, as
+  briefed; paid run 2 not run.
 
 - 2026-12-02: code review cycle 1: correctness FAIL, security FAIL,
   comment-hygiene PASS WITH NOTES. Must fix (high, both lenses): an edit
