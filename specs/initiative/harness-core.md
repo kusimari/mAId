@@ -117,8 +117,10 @@ slice its job needs. Anything larger stays behind a pointer.
     habit's evidence is the person's own words;
   - **habits** (a persona's or a bring-in's memory) are written on the
     person's yes, each one line they read whole;
-  - what the session already saved in memory (a correction, a taught
-    rule) is shown as saved and not proposed again *(to ratify)*;
+  - the session saves to memory freely, in any mode of the shell;
+    reflection judges what went to memory: each save is shown, can be
+    removed on the person's yes, and the pattern of saves can lead to a
+    proposal on how the memory is hooked in or on the memory itself;
   - **nature** (a bring-in, a skill, the harness) is only proposed, as a
     backlog item or a worktree to a PR on its source; a taught rule moves
     into its bring-in's text this way;
@@ -664,8 +666,21 @@ may bear on the work, whatever the agent loaded earlier.
 - an accepted habit is one line of at most 200 characters, shown
   verbatim; waiting sessions can be dismissed; a briefed copy is deleted
   once decided;
-- a memory the session saved counts and is reported as saved in memory
-  *(ringmaster's ruling, to ratify)*;
+- *Decision (user's, 2026-12-02): saves are not gated in the session.*
+  The agent saves through the memory's own interface whenever it decides,
+  and reflection after sleep is where memory is judged: the close batch
+  lists each save (found in the transcript), offers to remove one through
+  the memory's own write, and the reflector may propose changes to the
+  memory's hookup (its declaration, the genome's wording, a permission
+  rule) or to the memory itself, routed like any nature finding; the
+  ledger counts saves kept and removed. *Considered and set aside, to
+  revisit if wrong saves prove costly:* holding a save mid-session until
+  the person's yes, through a pre-tool hook (stream 17, branch
+  `feat/held-saves/work` kept: three review rounds of fail-open/closed
+  edge cases), or through the shell's ask or deny permission rules (a
+  shell's bypass mode skips ask rules; deny needs a hold tool and an
+  answer path). The cost accepted: a wrong save sits in the store until
+  reflection;
 - writing-style's taught rules live in persona memory and move into the
   skill by proposal *(user's ruling)*.
 
@@ -717,7 +732,8 @@ may bear on the work, whatever the agent loaded earlier.
 | 11 | prompt-prefix | Concept D1 and D2: Rust gathers and the agent judges (candidates in the prefix); the essentials go again on change and once drifted; paid runs compare with and without candidates | 12 | merged |
 | 15 | ghost-in-shell-name | the name `my-harness` becomes `ghost-in-shell` everywhere: the declaration namespace in every slot, the prefix lines, the MCP server and its resource, the env vars, the ghost's state dir (the old ones read for one release) | 11 | merged |
 | 16 | drift-measure | from the final Macro run: drift is measured on the conversation, not Claude Code's own bookkeeping entries, so the short form does not go again on nearly every prompt; `ghost install --dry-run` | 15 | merged |
-| 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | running |
+| 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | dropped: superseded by 18; branch kept for reference |
+| 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | running |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
@@ -1140,3 +1156,9 @@ this initiative.
 - Ruling (user, 2026-12-01, stream 17 planning): "new rule: ..." counts
   as the person's own yes; the agent shows the saved text back. The paid
   budget is raised to 35 for stream 17's three runs
+- Ruling (user, 2026-12-02): reflection after sleep is where memory is
+  updated. Saves are not gated in the session, in any mode of the shell;
+  what went to memory is judged at reflection, which can remove a save and
+  propose changes to how the memory is hooked in or to the memory itself.
+  Supersedes the 2026-11-25 and 2026-12-01 hold rulings. Stream 17 is
+  dropped, its branch kept so the hold can be revisited · stream 18
