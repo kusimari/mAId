@@ -366,8 +366,8 @@ and plugin surface moved twice during this initiative.
   settled per shell by a test.
 - **One record of the work.** Goal, next step and continuity come from the
   work's own records.
-- **Paid tests:** up to 32 model runs for the initiative (30, raised to 32
-  on 2026-11-20).
+- **Paid tests:** up to 35 model runs for the initiative (30, raised to 32
+  on 2026-11-20 and to 35 on 2026-12-01).
 - **Claude Code first.** The other shells are mapped, not built.
 - **Build base.** `ghost-in-shell` (parts, part lists, whole-status, the
   memory server) is not on `main` yet. It comes in by merging the local
@@ -733,7 +733,7 @@ may bear on the work, whatever the agent loaded earlier.
 | 15 | ghost-in-shell-name | the name `my-harness` becomes `ghost-in-shell` everywhere: the declaration namespace in every slot, the prefix lines, the MCP server and its resource, the env vars, the ghost's state dir (the old ones read for one release) | 11 | merged |
 | 16 | drift-measure | from the final Macro run: drift is measured on the conversation, not Claude Code's own bookkeeping entries, so the short form does not go again on nearly every prompt; `ghost install --dry-run` | 15 | merged |
 | 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | dropped: superseded by 18; branch kept for reference |
-| 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | running |
+| 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | in review: PR #63 |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
@@ -1162,3 +1162,10 @@ this initiative.
   propose changes to how the memory is hooked in or to the memory itself.
   Supersedes the 2026-11-25 and 2026-12-01 hold rulings. Stream 17 is
   dropped, its branch kept so the hold can be revisited · stream 18
+- Paid tests: stream 18, 2 runs (34 of 35 spent): run 33 failed (the agent
+  corrected the memory itself before reflection; the test's selector);
+  after a save was shown as written and the shell's own file writes
+  counted, run 34 passed: the real reflector flagged the contradicted save
+  and "remove" deleted it through pensieve · Ruling (ringmaster, stream
+  18): no third review cycle on the fixes after cycle 2; flagged in the PR
+  for the person
