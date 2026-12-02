@@ -19,22 +19,23 @@ Part of initiative: [[harness-core]]
 
 ## Handoff
 
-- **Stage:** dev, stopped at paid run 1 (failed)
-- **Ready for:** the ringmaster's call on paid run 1; then the briefing
-  and closure
-- **Carry forward:** free gates and both review cycles pass (no high
-  left). Paid run 1 failed: the agent fixed the contradicted memory
-  itself before the reflection, so nothing wrong was left to flag; the
-  test's tabs selector read the description, which named no "tab"; and a
-  save's origin is counted on its text at the batch, so an edited or
-  generically described save reads as the agent's own.
+- **Stage:** review
+- **Ready for:** the person's review of the PR into
+  `initiative/harness-core`, then closure
+- **Carry forward:** review cycle 2's fixes and the fixes after paid
+  run 1 (a save shown as written and as now, shell file writes counted)
+  have had no reviewer. A Bash write to a store is not seen (backlog
+  `held-saves-file-writes`).
 - **Deliberately left:** a directory's rename is not followed (saves
-  under it go unshown); paid run 2 not run.
+  under it go unshown); paid run 2 not run, as the ringmaster ruled.
 
 ### Crossings
 <!-- Append one line per crossing. Never edit or delete a line. -->
 - start → planning
 - planning → dev
+- dev → review · EXCEPTION · skipping: a third review cycle on the fixes
+  after cycle 2 · why: the retry budget is 2; the ringmaster ruled to go
+  on and flag it in the briefing
 
 ## Requirements
 
@@ -150,9 +151,20 @@ Each test names the change that would break it; temp dirs only.
   ledger; genome; unit tests.
 - [x] Reflector and reflect skill text.
 - [x] Integration test; project.md.
-- [ ] Gates; review panel; paid runs; briefing.
+- [x] Gates; review panel; paid runs; briefing.
 
 ## Session Log
+
+- 2026-12-02: paid run 1 again (34 of 35, Claude Code 2.1.330 through
+  the user's launcher, its world kept at /tmp as evidence): PASS. Two
+  saves landed; the contradicting turn, every write denied, changed
+  nothing; at close the batch listed both as "from your words", the real
+  reflector flagged the Friday save with the person's quote, and also
+  proposed the corrected memory as a habit marked "contradicts what is
+  there"; "remove 2" deleted the file and its index line through
+  pensieve, the tabs memory stayed, the ledger has the removal. Nothing
+  of the run under HOME. Gates before it, on 6e79646: `just ci` (736),
+  `claude_live` (9), `claude_installed` (1), rollback.
 
 - 2026-12-02: the ringmaster's calls after paid run 1. A save's text and
   origin now come from what the call wrote (the tool input), compared
