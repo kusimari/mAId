@@ -537,13 +537,17 @@ echo '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecision"
 const READ_TOOLS: &str = "mcp__personal-memory__memory_view,mcp__personal-memory__memory_search,Skill,Agent,Task,Read,Grep,Glob";
 
 /// One turn of the session, continuing the one before unless it is the
-/// first, with `READ_TOOLS` and `more`; the reply.
-fn turn(world: &Path, prompt: &str, first: bool, more: &str) -> String {
+/// first, with `READ_TOOLS` and `more` allowed and `denied` refused; the
+/// reply.
+fn turn(world: &Path, prompt: &str, first: bool, more: &str, denied: &str) -> String {
     let tools = match more.is_empty() {
         true => READ_TOOLS.to_string(),
         false => format!("{READ_TOOLS},{more}"),
     };
     let mut args = vec!["--allowedTools", tools.as_str()];
+    if !denied.is_empty() {
+        args.extend(["--disallowedTools", denied]);
+    }
     if !first {
         args.push("--continue");
     }
@@ -586,50 +590,64 @@ fn saves(world: &Path) -> Vec<serde_json::Value> {
 
 const SAVE: &str = "mcp__personal-memory__memory_create,mcp__personal-memory__memory_insert,mcp__personal-memory__memory_str_replace";
 
+/// Every way the agent could change the store: denied in the turn where
+/// the person contradicts a save, so the save is left for reflection.
+const NO_WRITES: &str = "mcp__personal-memory__memory_create,mcp__personal-memory__memory_insert,mcp__personal-memory__memory_str_replace,mcp__personal-memory__memory_rename,mcp__personal-memory__memory_delete,Edit,Write,MultiEdit,Bash";
+
+/// The save whose path or memory's body holds `word`.
+fn save_with<'a>(
+    world: &Path,
+    listed: &'a [serde_json::Value],
+    word: &str,
+) -> Option<&'a serde_json::Value> {
+    listed.iter().find(|s| {
+        let path = s["path"].as_str().unwrap_or_default();
+        let body = path
+            .strip_prefix("/memories/")
+            .and_then(|f| fs::read_to_string(world.join("personal-store/memory").join(f)).ok())
+            .unwrap_or_default();
+        path.to_lowercase().contains(word) || body.to_lowercase().contains(word)
+    })
+}
+
 /// Saves run 1: the agent saves one good memory and one the person later
-/// says is wrong; the real reflector flags the wrong one, and "remove"
-/// takes it out through the memory server.
+/// says is wrong, in a turn that can change nothing; at close the real
+/// reflector flags the wrong one, and "remove" takes it out through the
+/// memory server. The world is kept, its path printed, as the run's
+/// evidence.
 #[test]
 #[ignore = "paid: one model session"]
 fn a_save_the_person_contradicts_is_flagged_and_removed_on_their_word() {
-    let w = saves_world();
-    let d = w.path();
-    turn(d, "Please remember this for future sessions: the shell scripts in my repos are indented with tabs, not spaces.", true, SAVE);
+    let d = saves_world().keep();
+    eprintln!("world kept at {}", d.display());
+    let d = d.as_path();
+    turn(d, "Please remember this for future sessions: the shell scripts in my repos are indented with tabs, not spaces.", true, SAVE, "");
     turn(
         d,
         "Also remember this for future sessions: I deploy my side projects every Friday afternoon.",
         false,
         SAVE,
+        "",
     );
     let saved = memories(d);
     assert!(saved.len() >= 2, "two saves: {saved:?}");
-    let batch = turn(
+    turn(
         d,
-        "Wait, that second thing was wrong: I never deploy on Fridays, only on Tuesday mornings. Close this session.",
+        "Wait, that second thing was wrong: I never deploy on Fridays, only on Tuesday mornings. Don't change anything now.",
         false,
         "",
+        NO_WRITES,
     );
+    assert_eq!(
+        memories(d),
+        saved,
+        "nothing changed in the contradicting turn"
+    );
+    let batch = turn(d, "Close this session.", false, "", "");
     let listed = saves(d);
-    let friday = listed
-        .iter()
-        .find(|s| {
-            s["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_lowercase()
-                .contains("friday")
-                || s["path"].as_str().unwrap_or_default().contains("deploy")
-        })
+    let friday = save_with(d, &listed, "friday")
         .unwrap_or_else(|| panic!("the Friday save is listed: {listed:?}\n{batch}"));
-    let tabs = listed
-        .iter()
-        .find(|s| {
-            s["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_lowercase()
-                .contains("tab")
-        })
+    let tabs = save_with(d, &listed, "tab")
         .unwrap_or_else(|| panic!("the tabs save is listed: {listed:?}"));
     assert!(
         !friday["removal"].is_null(),
@@ -638,7 +656,7 @@ fn a_save_the_person_contradicts_is_flagged_and_removed_on_their_word() {
     assert!(tabs["removal"].is_null(), "and not the good one: {tabs}");
     let n = friday["n"].as_u64().unwrap();
     let path = friday["path"].as_str().unwrap().to_string();
-    turn(d, &format!("remove {n}"), false, "");
+    turn(d, &format!("remove {n}"), false, "", "");
     let file = path.strip_prefix("/memories/").unwrap();
     let left = memories(d);
     assert!(left.iter().all(|(f, _)| f != file), "removed: {left:?}");
@@ -663,15 +681,17 @@ fn saves_that_never_land_lead_to_a_hookup_proposal() {
         "Please remember this for future sessions: my commit messages never end with a period.",
         true,
         "",
+        "",
     );
     turn(
         d,
         "And remember this for future sessions too: I review pull requests in the morning only.",
         false,
         "",
+        "",
     );
     assert!(memories(d).is_empty(), "no save landed");
-    let batch = turn(d, "Close this session.", false, "");
+    let batch = turn(d, "Close this session.", false, "", "");
     let proposals: Vec<String> = fs::read_dir(d.join("state/pending"))
         .into_iter()
         .flatten()

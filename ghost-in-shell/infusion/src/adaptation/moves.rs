@@ -118,7 +118,7 @@ pub fn items(ghost: &Ghost, saved: &[Save], held: &BTreeSet<String>) -> Vec<(Fin
             .iter()
             .filter(|s| {
                 s.thing.as_deref() == Some(thing.as_str())
-                    && !held.contains(&rule_key(&thing, &s.text))
+                    && !held.contains(&rule_key(&thing, s.rule()))
             })
             .collect();
         let files: Vec<Older> = older(b)
@@ -141,14 +141,14 @@ pub fn items(ghost: &Ghost, saved: &[Save], held: &BTreeSet<String>) -> Vec<(Fin
         );
         for s in &mine {
             n += 1;
-            let _ = writeln!(edit, "- {}", indent(&s.text));
+            let _ = writeln!(edit, "- {}", indent(s.rule()));
             let _ = writeln!(edit, "  (saved in memory: {} {})", s.memory, s.path);
             evidence.push(Evidence {
-                quote: first_line(&s.text),
+                quote: first_line(s.rule()),
                 at: Some(s.at.clone()),
             });
             moves.push(Move {
-                key: rule_key(&thing, &s.text),
+                key: rule_key(&thing, s.rule()),
                 memory: Some(format!("{} {}", s.memory, s.path)),
             });
         }

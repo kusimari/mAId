@@ -1686,3 +1686,137 @@ fn a_memory_changed_since_the_batch_is_not_removed() {
     assert!(out[0].text.contains("changed since the batch"), "{out:?}");
     assert!(sent(&w).is_empty());
 }
+
+/// The person's words, as the packer gives them, at `at`.
+fn person(at: &str, text: &str) -> crate::experience::Entry {
+    crate::experience::Entry {
+        at: at.into(),
+        who: Who::Person,
+        kind: None,
+        text: text.into(),
+        truncated: false,
+    }
+}
+
+const FRIDAY: &str = "---\nname: Deploy day\ndescription: deploys side projects every Friday afternoon\nmetadata:\n  type: user\n---\n\nThe person deploys side projects every Friday afternoon.\n";
+
+#[test]
+fn a_save_is_shown_as_written_and_as_it_is_now_once_edited_since() {
+    let mut w = World::new();
+    w.bundle.said.push(person(
+        "t:50",
+        "remember: I deploy my side projects every Friday afternoon",
+    ));
+    w.bundle.did.push(call(
+        "t:100",
+        "memory_create",
+        json!({"path": "/memories/deploy.md", "file_text": FRIDAY}),
+    ));
+    w.bundle.did.push(call("t:101", "memory_str_replace", json!({"path": "/memories/deploy.md", "old_str": "every Friday afternoon", "new_str": "on Tuesday mornings"})));
+    fs::write(
+        w.root.join("store/memory/deploy.md"),
+        FRIDAY.replace("every Friday afternoon", "on Tuesday mornings"),
+    )
+    .unwrap();
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(found.len(), 1, "one memory, its first call");
+    assert_eq!(
+        found[0].text,
+        "deploys side projects every Friday afternoon"
+    );
+    assert_eq!(
+        found[0].now.as_deref(),
+        Some("deploys side projects on Tuesday mornings")
+    );
+    assert_eq!(
+        found[0].origin,
+        SaveOrigin::Person,
+        "counted on what was written"
+    );
+    assert!(found[0].created);
+    let line = batch("s", &found, &[], &[]);
+    assert!(line.contains("\"deploys side projects every Friday afternoon\" (from your words, after you said \"remember: I deploy my side projects every Friday afternoon\", edited since: now \"deploys side projects on Tuesday mornings\")"), "{line}");
+
+    // Unchanged since: no "now".
+    fs::write(w.root.join("store/memory/deploy.md"), FRIDAY).unwrap();
+    w.bundle.did.pop();
+    assert_eq!(save::found(&w.ghost, &w.bundle)[0].now, None);
+}
+
+#[test]
+fn an_edit_is_shown_by_its_new_text_and_as_now_once_the_body_alone_changed() {
+    let mut w = World::new();
+    fs::write(w.root.join("store/memory/deploy.md"), FRIDAY).unwrap();
+    w.bundle.did.push(call(
+        "t:100",
+        "memory_str_replace",
+        json!({"path": "/memories/deploy.md", "old_str": "x", "new_str": "every Friday afternoon"}),
+    ));
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(
+        (found[0].text.as_str(), found[0].now.as_deref()),
+        ("every Friday afternoon", None)
+    );
+    assert!(!found[0].created);
+    // A file whose description stays but whose body no longer holds it.
+    let same_head =
+        "---\nname: Deploy day\ndescription: every Friday afternoon\n---\n\nTuesdays now.\n";
+    fs::write(w.root.join("store/memory/deploy.md"), same_head).unwrap();
+    *w.bundle.did.last_mut().unwrap() = call(
+        "t:100",
+        "memory_create",
+        json!({"path": "/memories/deploy.md", "file_text": "---\nname: Deploy day\ndescription: every Friday afternoon\n---\n\nFridays.\n"}),
+    );
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(
+        found[0].now.as_deref(),
+        Some("Tuesdays now."),
+        "the body is compared too"
+    );
+}
+
+#[test]
+fn the_shells_own_edit_or_write_on_a_memory_file_is_a_save_never_made_here() {
+    let mut w = World::new();
+    let file = w.root.join("store/memory/deploy.md");
+    fs::write(&file, FRIDAY).unwrap();
+    let shell = |tool: &str, input: Value| crate::experience::Did {
+        at: "t:100".into(),
+        tool: tool.into(),
+        input: input.to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    };
+    w.bundle.did.push(shell(
+        "Edit",
+        json!({"file_path": file, "old_string": "a", "new_string": "every Friday afternoon"}),
+    ));
+    w.bundle.did.push(shell(
+        "Write",
+        json!({"file_path": w.root.join("elsewhere.md"), "content": "not a memory"}),
+    ));
+    w.bundle.did.push(shell(
+        "Edit",
+        json!({"file_path": w.root.join("store/memory/MEMORY.md"), "new_string": "the index"}),
+    ));
+    let found = save::found(&w.ghost, &w.bundle);
+    let got: Vec<(&str, &str, bool)> = found
+        .iter()
+        .map(|s| (s.path.as_str(), s.text.as_str(), s.created))
+        .collect();
+    assert_eq!(
+        got,
+        [("/memories/deploy.md", "every Friday afternoon", false)]
+    );
+    w.bundle.did.truncate(w.bundle.did.len() - 3);
+    w.bundle.did.push(shell(
+        "Write",
+        json!({"file_path": file, "content": FRIDAY}),
+    ));
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(
+        (found[0].text.as_str(), found[0].created),
+        ("deploys side projects every Friday afternoon", false)
+    );
+}

@@ -1,5 +1,7 @@
 //! Save: one memory the session saved to a persona's memory, through a
-//! tool its declaration names in `writes`, that is in its store now. The
+//! tool its declaration names in `writes`, or by the shell's own file
+//! edit or write on a file the memory serves, that is in its store now. It
+//! is shown as the call wrote it, and as it is now when that differs. The
 //! agent saves freely during the session; at the batch each save is shown,
 //! numbered before the decisions, with its origin and the person's words
 //! that led to it, and kept per session so the person can remove it later.
@@ -8,7 +10,7 @@
 use super::removal::Removal;
 use super::save_origin::{self, SaveOrigin};
 use super::{id, is_memory, resolve};
-use crate::experience::Bundle;
+use crate::experience::{squash, Bundle};
 use crate::expression::delivery::check_id;
 use crate::files::write_atomic;
 use anyhow::{Context, Result};
@@ -35,9 +37,12 @@ pub struct Save {
     pub persona: Option<String>,
     /// The memory tool's path, `/memories/...`.
     pub path: String,
-    /// A tagged rule's body; else the memory's description, name or first
-    /// line.
+    /// What the call wrote: a tagged rule's body, else the memory's
+    /// description, name or first line, or an edit's new text.
     pub text: String,
+    /// What the memory says now, when it no longer holds what was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<String>,
     /// Its name and body, which a habit proposed again is matched on.
     #[serde(skip)]
     pub name: Option<String>,
@@ -62,6 +67,13 @@ pub struct Save {
     /// The person removed it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
+}
+
+impl Save {
+    /// What the memory holds now, which a move into a skill carries.
+    pub fn rule(&self) -> &str {
+        self.now.as_deref().unwrap_or(&self.text)
+    }
 }
 
 /// The memory a tool call changes, when it is a write or the delete its
@@ -110,19 +122,73 @@ pub fn found(ghost: &Ghost, bundle: &Bundle) -> Vec<Save> {
 /// tool's command, its input, where the call is, and whether it deletes.
 type Write<'a> = (&'a BringIn, &'a str, Value, &'a str, bool);
 
-/// Each declared write or delete of `bundle` that did not fail, in order.
+/// Each declared write or delete of `bundle` that did not fail, in order,
+/// and each of the shell's own file edits and writes on a memory's file.
 fn writes<'a>(ghost: &'a Ghost, bundle: &'a Bundle) -> Vec<Write<'a>> {
     bundle
         .did
         .iter()
         .filter(|d| !d.failed)
         .filter_map(|d| {
-            let (m, deletes) = written_by(ghost, &d.tool)?;
-            let call = d.tool.rsplit_once("__")?.1;
             let input = serde_json::from_str::<Value>(&d.input).ok()?;
-            Some((m, call, input, d.at.as_str(), deletes))
+            if let Some((m, deletes)) = written_by(ghost, &d.tool) {
+                let call = d.tool.rsplit_once("__")?.1;
+                return Some((m, call, input, d.at.as_str(), deletes));
+            }
+            let (m, input) = file_write(ghost, &d.tool, &input)?;
+            Some((m, d.tool.as_str(), input, d.at.as_str(), false))
         })
         .collect()
+}
+
+/// Claude Code's own `Edit`, `MultiEdit` or `Write` on a file a memory
+/// serves, as that memory's write: its `/memories/...` path and the text
+/// it put there. It never counts as made by the session, since a write may
+/// replace a file that was there.
+fn file_write<'a>(ghost: &'a Ghost, tool: &str, input: &Value) -> Option<(&'a BringIn, Value)> {
+    let text = match tool {
+        "Write" => input["content"].as_str()?.to_string(),
+        "Edit" => input["new_string"].as_str()?.to_string(),
+        "MultiEdit" => input["edits"]
+            .as_array()?
+            .iter()
+            .filter_map(|e| e["new_string"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => return None,
+    };
+    let at = Path::new(input["file_path"].as_str()?);
+    if !at.is_absolute() || at.components().any(|c| c == Component::ParentDir) {
+        return None;
+    }
+    ghost
+        .bring_ins
+        .iter()
+        .filter(|b| is_memory(b))
+        .find_map(|m| {
+            let (_, index) = index_of(m)?.ok()?;
+            let dir = index.parent()?;
+            let rel = at
+                .strip_prefix(dir)
+                .ok()
+                .or_else(|| at.strip_prefix(dir.canonicalize().ok()?).ok())?;
+            let path = format!("/memories/{}", rel.to_str()?);
+            file_of(m, &path)?;
+            let key = match tool {
+                "Write" => "file_text",
+                _ => "new_str",
+            };
+            Some((m, serde_json::json!({"path": path, key: text})))
+        })
+}
+
+/// What a memory text says in its line: a tagged rule's body and its
+/// bring-in, else its description, name or first line.
+fn said(ghost: &Ghost, text: &str) -> (Option<String>, String) {
+    match tagged(text).and_then(|(t, r)| Some((resolve(ghost, &t)?, r))) {
+        Some((b, rule)) => (Some(id(b)), rule),
+        None => (None, summary(text)),
+    }
 }
 
 type Paths = BTreeSet<(String, String)>;
@@ -176,11 +242,34 @@ fn found_into(
             continue;
         }
         let (name, body) = parts(&file);
-        let (thing, text) = match tagged(&file).and_then(|(t, r)| Some((resolve(ghost, &t)?, r))) {
-            Some((b, rule)) => (Some(id(b)), rule),
-            None => (None, summary(&file)),
+        let (thing, current) = said(ghost, &file);
+        // What the call wrote: a whole file, or an edit's new text.
+        let (text, origin_text, still) = match (
+            input["file_text"].as_str(),
+            input["new_str"].as_str().or(input["insert_text"].as_str()),
+        ) {
+            (Some(whole), _) => {
+                let (_, t) = said(ghost, whole);
+                let o = format!("{t} {}", parts(whole).1);
+                (t, o, whole.trim() == file.trim())
+            }
+            (None, Some(new)) => (
+                squash(new),
+                new.to_string(),
+                squash(&file).contains(&squash(new)),
+            ),
+            (None, None) => (current.clone(), format!("{current} {body}"), true),
         };
-        let (origin, words) = save_origin::of(bundle, at, &format!("{text} {body}"));
+        let now = (!still).then(|| match current == text {
+            true => body
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .unwrap_or_default()
+                .to_string(),
+            false => current.clone(),
+        });
+        let (origin, words) = save_origin::of(bundle, at, &origin_text);
         out.push(Save {
             n: 0,
             thing,
@@ -188,6 +277,7 @@ fn found_into(
             persona: m.persona.clone(),
             path: path.into(),
             text,
+            now,
             name,
             body,
             at: at.into(),
@@ -348,6 +438,7 @@ mod tests {
             persona: None,
             path: "/memories/a.md".into(),
             text: "a".into(),
+            now: None,
             name: Some("dropped".into()),
             body: "dropped".into(),
             at: "t:1".into(),

@@ -932,8 +932,13 @@ fn save_line(v: &Save) -> String {
         .as_deref()
         .map(|w| format!(", after you said \"{w}\""))
         .unwrap_or_default();
+    let now = v
+        .now
+        .as_deref()
+        .map(|n| format!(", edited since: now \"{n}\""))
+        .unwrap_or_default();
     let mut line = format!(
-        "{thing}{}{who} {}: \"{}\" ({}{words})",
+        "{thing}{}{who} {}: \"{}\" ({}{words}{now})",
         v.memory,
         v.path,
         v.text,
@@ -1499,11 +1504,15 @@ pub fn brief(
                 s,
                 "  {}",
                 squash(&format!(
-                    "{} {} at {}: \"{}\" ({}{})",
+                    "{} {} at {}: \"{}\"{} ({}{})",
                     v.memory,
                     v.path,
                     v.at,
                     v.text,
+                    v.now
+                        .as_deref()
+                        .map(|n| format!(", edited since: now \"{n}\""))
+                        .unwrap_or_default(),
                     v.origin.label(),
                     match v.created {
                         true => "",

@@ -154,7 +154,17 @@ Each test names the change that would break it; temp dirs only.
 
 ## Session Log
 
-- 2026-12-02: paid run 1 of 2 (Claude Code 2.1.330 through the user's
+- 2026-12-02: the ringmaster's calls after paid run 1. A save's text and
+  origin now come from what the call wrote (the tool input), compared
+  with the file's description and body; a save changed since shows
+  `edited since: now "<text>"`. Run 1's world was a temp dir, gone with
+  the test, so how the agent changed the memory is not known; Claude
+  Code's own Edit, MultiEdit and Write on a memory's file now count as
+  saves (never made here), and Bash is filed as backlog
+  `held-saves-file-writes`. The redo denies every write in the
+  contradicting turn, closes in a later turn, matches saves by path or
+  body, and keeps its world as evidence.
+- 2026-12-02: paid run 1 (33 of 35 for the initiative; Claude Code 2.1.330 through the user's
   launcher, isolated under /tmp; nothing of the run under HOME): FAIL.
   Two saves landed (tabs, Friday deploys). On "that was wrong ... Close
   this session" the agent first edited the deploy memory to Tuesdays

@@ -443,6 +443,7 @@ mod tests {
             persona: None,
             path: path.into(),
             text: String::new(),
+            now: None,
             name: None,
             body: String::new(),
             at: "t:1".into(),

@@ -870,11 +870,16 @@ every memory this session saved in a persona's memory, numbered before
 the decisions: a call that did not fail to a tool its declaration names in
 `writes`, in the session or a sub-session, on a memory bring-in's server
 (`mcp__<name>__<tool>`, or a plugin's `mcp__plugin_<p>_<name>__<tool>`),
-whose file is in that store now (`adaptation/save.rs`). Each line has its
-memory and persona, its text (a memory tagged `metadata.bring-in` with a
-declared bring-in names that bring-in and its rule; any other shows its
-description), its origin and the person's words that led to it. The origin
-(`save_origin.rs`) counts the saved text's words in the person's turns and
+whose file is in that store now (`adaptation/save.rs`); Claude Code's own
+`Edit`, `MultiEdit` or `Write` on a file the memory serves counts too
+(never as made by the session; a Bash write is not seen, backlog
+`held-saves-file-writes`). Each line has its memory and persona, its text
+as the call wrote it (a memory tagged `metadata.bring-in` with a declared
+bring-in names that bring-in and its rule; any other shows its
+description; an edit, its new text), with `edited since: now "<text>"`
+when the file no longer holds it (its description, or its body, compared),
+its origin and the person's words that led to it. The origin
+(`save_origin.rs`) counts the written text's words in the person's turns and
 the tool results before the call: the person's when their best turn holds
 at least a third (2 at least) and as many as any tool result, else tool
 or web content when one does, else the agent's own; the words shown are
