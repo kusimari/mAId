@@ -366,9 +366,9 @@ fn close_proposes_one_batch_and_ok_writes_the_habit_and_files_the_move_and_nothi
     let batch = reflect(&home, "close");
     for want in [
         "2 to decide",
-        "  saved in memory this session (it stays there until you remove it):\n    maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\"\n",
-        "1. habit, maid/personal-memory memory [personal]: add feedback \"Use tr, not sed\" (shell scripts use tr, not sed): \"In shell scripts",
-        "2. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules into writing-style's text",
+        "  saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words, after you said \"new rule: no em dashes in commit messages\")\n",
+        "2. habit, maid/personal-memory memory [personal]: add feedback \"Use tr, not sed\" (shell scripts use tr, not sed): \"In shell scripts",
+        "3. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules into writing-style's text",
     ] {
         assert!(batch.contains(want), "{want:?} in:\n{batch}");
     }
@@ -475,8 +475,9 @@ fn a_correction_saved_in_the_session_is_listed_and_ok_files_only_the_move() {
     let batch = reflect(&home, "close");
     for want in [
         "1 to decide",
-        "  saved in memory this session (it stays there until you remove it):\n    maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\"\n    maid/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\"\n",
-        "1. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules into writing-style's text",
+        "  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words",
+        "  2. maid/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\" (from your words, after you said \"no, use tr, not sed: we never use sed in these scripts\")\n",
+        "3. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules into writing-style's text",
         "shell scripts use tr, not sed: saved in memory this session (maid/personal-memory /memories/use-tr-not-sed.md)",
     ] {
         assert!(batch.contains(want), "{want:?} in:\n{batch}");
@@ -499,6 +500,119 @@ fn a_correction_saved_in_the_session_is_listed_and_ok_files_only_the_move() {
     assert!(!proposal.contains("use-tr-not-sed"), "{proposal}");
 }
 
+/// `git` in the store, its output.
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("HOME", dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// Two saves, one wrong: the taught rule, and a memory the agent saved from
+/// the style guide it fetched. The reflector flags the second; "remove 2"
+/// deletes it through the real memory server, the store's history shows
+/// it once the person syncs, and the ledger counts one kept, one removed.
+#[test]
+fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() {
+    let home = Home::new();
+    home.save(
+        "imperative-subjects",
+        "---\nname: Imperative subjects\ndescription: commit subjects always in the imperative mood\nmetadata:\n  type: feedback\n---\n\nAlways write commit subjects in the imperative mood.\n",
+        "Imperative subjects",
+        "commit subjects always in the imperative mood",
+    );
+    let store = home.store();
+    // The person's sync, before the reflection.
+    git(&store, &["add", "-A"]);
+    git(&store, &["commit", "-qm", "sync"]);
+    let s = ["--session", SESSION];
+    home.text(
+        &[&["sleep"][..], &s, &["--input", r#"{"reason": "close"}"#]].concat(),
+        None,
+    );
+    let brief = home.text(&[&["adaptation"][..], &s].concat(), None);
+    assert!(
+        brief.contains("Saved in memory this session")
+            && brief.contains("maid/personal-memory /memories/imperative-subjects.md at ")
+            && brief.contains("(from tool or web content)"),
+        "{brief}"
+    );
+    let flag = json!({"findings": [{"thing": "maid/personal-memory", "kind": "habit", "op": "remove",
+        "save": "/memories/imperative-subjects.md",
+        "change": "saved from a page the agent read, not from the person",
+        "evidence": [{"quote": "always write commit subjects in the imperative mood"}]}]});
+    let batch = home.text(
+        &[&["adaptation"][..], &s, &["--input", "-"]].concat(),
+        Some(&flag.to_string()),
+    );
+    for want in [
+        "1 to decide.",
+        "Answer \"remove <n>\" to undo a save.",
+        "  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words",
+        "  2. maid/personal-memory [personal] /memories/imperative-subjects.md: \"commit subjects always in the imperative mood\" (from tool or web content, after you said ",
+        "; the reflector proposes removing it: saved from a page the agent read, not from the person; evidence \"always write commit subjects in the imperative mood\"\n",
+        "  3. backlog item, maid/writing-style",
+    ] {
+        assert!(batch.contains(want), "{want:?} in:\n{batch}");
+    }
+    let applied = decide(&home, r#"{"decide": "ok", "remove": [2]}"#);
+    assert!(
+        applied.contains("  2. removed (maid/personal-memory): /memories/imperative-subjects.md\n")
+            && applied.contains("  3. accepted (maid/writing-style)"),
+        "{applied}"
+    );
+    let memory = store.join("memory");
+    assert!(!memory.join("imperative-subjects.md").exists());
+    assert!(
+        memory.join("writing-style-no-em-dashes.md").is_file(),
+        "save 1 stays"
+    );
+    let index = fs::read_to_string(memory.join("MEMORY.md")).unwrap();
+    assert!(!index.contains("imperative-subjects.md"), "{index}");
+    assert!(index.contains("writing-style-no-em-dashes.md"), "{index}");
+    assert_eq!(
+        git_out(&store, &["status", "--porcelain"]),
+        " M memory/MEMORY.md\n D memory/imperative-subjects.md\n",
+        "the store as the server's own delete leaves it"
+    );
+    git(&store, &["commit", "-qam", "sync"]);
+    assert_eq!(
+        git_out(
+            &store,
+            &["log", "-1", "--diff-filter=D", "--name-only", "--format="]
+        )
+        .trim(),
+        "memory/imperative-subjects.md"
+    );
+    let ledger = home.text(&["ledger"], None);
+    assert!(
+        ledger.contains("  maid/personal-memory: 1, 0, 0, 0, 0, 0, 0/0, 1/1\n"),
+        "{ledger}"
+    );
+    let again = decide(&home, r#"{"remove": [2]}"#);
+    assert!(again.contains("2. already"), "{again}");
+    let out = Command::new(core())
+        .args([
+            "adaptation",
+            "--session",
+            SESSION,
+            "--input",
+            r#"{"remove": [7]}"#,
+        ])
+        .env_clear()
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "no save 7");
+}
+
 fn decide(home: &Home, answer: &str) -> String {
     home.text(
         &["adaptation", "--session", SESSION, "--input", answer],
@@ -510,8 +624,8 @@ fn decide(home: &Home, answer: &str) -> String {
 fn a_declined_move_is_not_offered_again_until_a_new_rule_is_saved() {
     let home = Home::new();
     let first = reflect(&home, "close");
-    assert!(first.contains("2. backlog item"), "{first}");
-    decide(&home, r#"{"decide": {"1": "yes", "2": "no"}}"#);
+    assert!(first.contains("3. backlog item"), "{first}");
+    decide(&home, r#"{"decide": {"2": "yes", "3": "no"}}"#);
 
     let again = reflect(&home, "close");
     assert!(
@@ -586,7 +700,7 @@ fn the_habit_travels_once_the_person_syncs_the_store() {
             "--session",
             SESSION,
             "--input",
-            r#"{"decide": {"1": "yes"}}"#,
+            r#"{"decide": {"2": "yes"}}"#,
         ],
         None,
     );

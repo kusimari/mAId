@@ -47,7 +47,7 @@ The core gives the ghost five functions. On Claude Code:
 | **expression** | switches on only what this turn needs: the first rules of up to 3 turn bring-ins that fit and the goal and next step from the work's own record, then up to 5 candidates for the agent to open if relevant (memories, and bring-ins that nearly fit) | on each prompt, sending only what changed, and a short form of the rules again once the last copy is far back | per-turn reminders the agent gets with your prompt; when no bring-in fits and no memory matches, nothing is sent and the shell works as it would without mAId |
 | **experience** | packs the session and its sub-agents from the transcript: what was said, what the agent was told, what it did, what it touched, where it struggled | when a reflection starts | nothing directly; it is what the reflector reads |
 | **sleep** | marks the session as done, to learn from | when the session ends, or when you say "close this session" or "reflect" | nothing at the end; the next session's startup report counts the sessions waiting |
-| **adaptation** | a read-only reflector finds what should change; the core checks every finding's evidence against the session and routes it | right after "close this session", "reflect", or "reflect on the waiting sessions" | one decision batch: numbered one-line items, each with what it changes, for which persona, and the quote it rests on. You answer "ok", "1 and 3 yes, 2 no", "4 is work", "none" or "skip" |
+| **adaptation** | a read-only reflector finds what should change; the core checks every finding's evidence against the session and routes it | right after "close this session", "reflect", or "reflect on the waiting sessions" | one decision batch: numbered one-line items, each with what it changes, for which persona, and the quote it rests on. You answer "ok", "1 and 3 yes, 2 no", "4 is work", "remove 2", "none" or "skip" |
 
 After your yes, a habit is written: to the persona's memory through its
 own memory server, or to a bring-in's local tier. A change to a skill, a
@@ -57,7 +57,12 @@ only. A style rule you teach writing-style ("new rule: …") is saved to
 your persona's memory right away; the batch lists it as saved, and
 offers to move it, with any rules in writing-style's older files, into
 the skill's own text as a proposal. A move you decline is not offered
-again until you teach a new rule or an older rules file changes. A bring-in you borrowed is never changed;
+again until you teach a new rule or an older rules file changes. The
+agent saves to memory freely during the session; the batch lists each
+save, numbered, with where it came from (your words, the agent's own, or
+a tool or page) and what you said before it, and the reflector flags any
+it judges wrong. "remove 2" takes save 2 out through the memory server's
+own delete; a save nobody answers stays. A bring-in you borrowed is never changed;
 what is learned about it becomes a note for its lender. A persona
 habit needs that persona's store: set yours with `just memory-store
 <path>` (see Verbs).

@@ -61,6 +61,10 @@ pub struct Line {
     /// needs a default path: each config key, not a state tier and not
     /// secret, whose value is an absolute path.
     pub locations: std::collections::BTreeMap<String, String>,
+    /// A persona's memory: the agent saves to it freely, and each save is
+    /// judged at reflection.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub memory: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -152,6 +156,7 @@ pub(crate) fn line(b: &BringIn) -> Line {
                 Path::new(v).is_absolute().then(|| (k.clone(), v.clone()))
             })
             .collect(),
+        memory: crate::adaptation::is_memory(b),
     }
 }
 
@@ -238,6 +243,9 @@ pub fn render_slice(p: &Picture, slice: Slice) -> String {
                     .map(|(k, v)| format!("{k} {v}"))
                     .collect();
                 let _ = write!(s, "; locations: {}", at.join(", "));
+            }
+            if l.memory {
+                s.push_str("; saves: free, judged at reflection");
             }
             s.push('\n');
         }
@@ -480,6 +488,35 @@ mod tests {
         ] {
             assert!(text.contains(want), "{want:?} in:\n{text}");
         }
+    }
+    #[test]
+    fn a_persona_memory_says_its_saves_are_judged_at_reflection_and_a_tier_does_not() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("pm.json");
+        let decl = json!({"contract": 1, "scope": "session", "job": "the persona's memory",
+            "config": {"store": {"about": "s"}, "index": {"about": "i"}},
+            "state": {"permanent": "store", "promote": "off"}});
+        fs::write(
+            &p,
+            json!({"name": "pm", "_meta": {"ghost-in-shell": decl}}).to_string(),
+        )
+        .unwrap();
+        let mem = memory(dir.path());
+        part(
+            dir.path(),
+            "home",
+            "personal",
+            json!([
+                {"name": "pm", "unit": {"standard": "mcp", "path": p}, "values": {"store": "/s/p", "index": "memory/MEMORY.md"}},
+                {"name": "mem", "unit": {"standard": "mcp", "path": mem}, "values": {"store": "/s/t"}}
+            ]),
+        );
+        let text = render(&picture(&ctx(dir.path())).unwrap());
+        assert!(
+            text.contains("  pm: the persona's memory [personal, own]; state: /s/p; saves: free, judged at reflection\n"),
+            "{text}"
+        );
+        assert!(text.contains("; state: /s/t\n"), "{text}");
     }
     #[test]
     fn a_sub_session_slice_keeps_who_and_what_and_drops_what_waits_for_the_person() {

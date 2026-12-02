@@ -1,9 +1,10 @@
 //! The ledger: what each reflection saw and what the person decided, one
 //! JSON line each in `<state>/ledger.jsonl`, so the ghost can tell
 //! whether it is getting better: the same corrections no longer repeated,
-//! fewer refusals, fewer bring-in changes needed.
+//! fewer refusals, fewer bring-in changes needed, and per memory, how many
+//! of the session's saves were kept and how many removed.
 
-use crate::adaptation::{Correction, Outcome};
+use crate::adaptation::{Correction, Outcome, Save};
 use crate::experience::{Bundle, Struggle};
 use anyhow::{Context, Result};
 use ghost::config::Config;
@@ -24,6 +25,16 @@ pub enum Record {
         friction: BTreeMap<String, BTreeMap<String, usize>>,
         /// One thing per correction the reflector found.
         corrections: Vec<String>,
+        /// Each memory the session saved: `<memory> <path>`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        saves: Vec<String>,
+    },
+    /// A save the person removed.
+    Removed {
+        at: String,
+        session: String,
+        memory: String,
+        path: String,
     },
     /// A session the person left out without reflecting on it.
     Dismissed { at: String, session: String },
@@ -71,7 +82,12 @@ fn kind(s: Struggle) -> &'static str {
     }
 }
 
-pub fn seen(config: &Config, bundle: &Bundle, corrections: &[Correction]) -> Result<()> {
+pub fn seen(
+    config: &Config,
+    bundle: &Bundle,
+    corrections: &[Correction],
+    saves: &[Save],
+) -> Result<()> {
     let mut friction: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     for (s, tool) in bundle.struggles() {
         let thing = tool.map_or("session".into(), |t| format!("tool:{t}"));
@@ -91,6 +107,23 @@ pub fn seen(config: &Config, bundle: &Bundle, corrections: &[Correction]) -> Res
                 .iter()
                 .map(|c| c.thing.clone().unwrap_or_else(|| "unplaced".into()))
                 .collect(),
+            saves: saves
+                .iter()
+                .map(|s| format!("{} {}", s.memory, s.path))
+                .collect(),
+        }],
+    )
+}
+
+/// Record a save the person removed.
+pub fn removed(config: &Config, session: &str, memory: &str, path: &str) -> Result<()> {
+    append(
+        config,
+        &[Record::Removed {
+            at: ghost::time::now(),
+            session: session.into(),
+            memory: memory.into(),
+            path: path.into(),
         }],
     )
 }
@@ -184,18 +217,32 @@ pub struct Row {
     /// Findings the person decided: accepted, declined or already there.
     pub decided: usize,
     pub accepted: usize,
+    /// On a memory: the sessions' saves kept, and those the person removed.
+    pub saves_kept: usize,
+    pub saves_removed: usize,
 }
 
 /// Counts by thing, across sessions: each session's last `Seen`, and
-/// every decision.
+/// every decision. A save counts once per session: removed when the person
+/// removed it, else kept when its session's last reflection saw it.
 pub fn summary(records: &[Record]) -> Vec<Row> {
+    use std::collections::BTreeSet;
     let mut last: BTreeMap<&str, &Record> = BTreeMap::new();
     let mut rows: BTreeMap<String, Row> = BTreeMap::new();
-    let mut sessions: BTreeMap<String, std::collections::BTreeSet<&str>> = BTreeMap::new();
+    let mut sessions: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    let mut removed: BTreeSet<(&str, &str, &str)> = BTreeSet::new();
     for r in records {
         match r {
             Record::Seen { session, .. } => {
                 last.insert(session, r);
+            }
+            Record::Removed {
+                session,
+                memory,
+                path,
+                ..
+            } => {
+                removed.insert((session, memory, path));
             }
             Record::Dismissed { .. } => {}
             Record::Decided {
@@ -211,16 +258,33 @@ pub fn summary(records: &[Record]) -> Vec<Row> {
             }
         }
     }
+    for (session, memory, _) in &removed {
+        rows.entry(memory.to_string()).or_default().saves_removed += 1;
+        sessions
+            .entry(memory.to_string())
+            .or_default()
+            .insert(session);
+    }
     for r in last.values() {
         let Record::Seen {
             session,
             friction,
             corrections,
+            saves,
             ..
         } = r
         else {
             continue;
         };
+        for s in saves {
+            let Some((memory, path)) = s.split_once(' ') else {
+                continue;
+            };
+            if !removed.contains(&(session.as_str(), memory, path)) {
+                rows.entry(memory.into()).or_default().saves_kept += 1;
+                sessions.entry(memory.into()).or_default().insert(session);
+            }
+        }
         for (thing, kinds) in friction {
             let row = rows.entry(thing.clone()).or_default();
             sessions.entry(thing.clone()).or_default().insert(session);
@@ -269,11 +333,11 @@ pub fn render(rows: &[Row], dismissed: usize) -> String {
         return format!("the ledger is empty: no reflection yet\n{tail}");
     }
     let mut s = String::from(
-        "thing: sessions, corrections, refusals, interrupts, errors, retries, findings decided/accepted\n",
+        "thing: sessions, corrections, refusals, interrupts, errors, retries, findings decided/accepted, saves kept/removed\n",
     );
     for r in rows {
         s.push_str(&format!(
-            "  {}: {}, {}, {}, {}, {}, {}, {}/{}\n",
+            "  {}: {}, {}, {}, {}, {}, {}, {}/{}, {}/{}\n",
             r.thing,
             r.sessions,
             r.corrections,
@@ -282,7 +346,9 @@ pub fn render(rows: &[Row], dismissed: usize) -> String {
             r.errors,
             r.retries,
             r.decided,
-            r.accepted
+            r.accepted,
+            r.saves_kept,
+            r.saves_removed
         ));
     }
     s + &tail
@@ -339,16 +405,16 @@ mod tests {
             at: None,
             thing: Some(t.into()),
         };
-        seen(&c, &bundle("s1", 1), &[fix("a/style")]).unwrap();
+        seen(&c, &bundle("s1", 1), &[fix("a/style")], &[]).unwrap();
         decided(&c, "s1", &[outcome("a/style", "accepted")]).unwrap();
-        seen(&c, &bundle("s1", 2), &[fix("a/style")]).unwrap();
+        seen(&c, &bundle("s1", 2), &[fix("a/style")], &[]).unwrap();
         decided(
             &c,
             "s1",
             &[outcome("a/mem", "declined"), outcome("a/x", "failed")],
         )
         .unwrap();
-        seen(&c, &bundle("s2", 1), &[fix("a/style")]).unwrap();
+        seen(&c, &bundle("s2", 1), &[fix("a/style")], &[]).unwrap();
         let rows = summary(&read(&c).unwrap());
         let by = |t: &str| rows.iter().find(|r| r.thing == t).unwrap().clone();
         assert_eq!(by("tool:Edit").refusals, 3, "s1's last (2) and s2's (1)");
@@ -366,6 +432,66 @@ mod tests {
                 "a/style: accepted: change to a/style",
                 "a/mem: declined: change to a/mem"
             ]
+        );
+    }
+
+    fn save(memory: &str, path: &str) -> Save {
+        Save {
+            n: 1,
+            thing: None,
+            memory: memory.into(),
+            persona: None,
+            path: path.into(),
+            text: String::new(),
+            name: None,
+            body: String::new(),
+            at: "t:1".into(),
+            origin: crate::adaptation::SaveOrigin::Agent,
+            words: None,
+            removal: None,
+            removed: false,
+        }
+    }
+
+    #[test]
+    fn saves_count_kept_or_removed_per_memory_by_each_sessions_last_reflection() {
+        let d = TempDir::new().unwrap();
+        let c = config(d.path());
+        let (a, b) = (
+            save("p/mem", "/memories/a.md"),
+            save("p/mem", "/memories/b.md"),
+        );
+        seen(&c, &bundle("s1", 0), &[], std::slice::from_ref(&a)).unwrap();
+        // Reflected again: its last reflection saw two.
+        seen(&c, &bundle("s1", 0), &[], &[a.clone(), b.clone()]).unwrap();
+        removed(&c, "s1", "p/mem", "/memories/b.md").unwrap();
+        // Another session's same path is its own save; reflected again after
+        // the removal, the removed one is not seen and still counts once.
+        seen(
+            &c,
+            &bundle("s2", 0),
+            &[],
+            &[b.clone(), save("w/mem", "/memories/c.md")],
+        )
+        .unwrap();
+        removed(&c, "s2", "p/mem", "/memories/b.md").unwrap();
+        seen(
+            &c,
+            &bundle("s2", 0),
+            &[],
+            &[save("w/mem", "/memories/c.md")],
+        )
+        .unwrap();
+        let rows = summary(&read(&c).unwrap());
+        let by = |t: &str| rows.iter().find(|r| r.thing == t).unwrap().clone();
+        assert_eq!((by("p/mem").saves_kept, by("p/mem").saves_removed), (1, 2));
+        assert_eq!(by("p/mem").sessions, 2);
+        assert_eq!((by("w/mem").saves_kept, by("w/mem").saves_removed), (1, 0));
+        let shown = render(&rows, 0);
+        assert!(shown.contains(", saves kept/removed\n"), "{shown}");
+        assert!(
+            shown.contains("  p/mem: 2, 0, 0, 0, 0, 0, 0/0, 1/2\n"),
+            "{shown}"
         );
     }
 
