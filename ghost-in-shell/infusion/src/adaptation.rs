@@ -873,9 +873,9 @@ fn remove(p: &Path) -> io::Result<()> {
 /// then one line per item, then what was dropped.
 pub fn batch(session: &str, saved: &[Save], items: &[Pending], dropped: &[Dropped]) -> String {
     let mut s = String::new();
-    let remove = match saved.is_empty() {
-        true => "",
-        false => " Answer \"remove <n>\" to delete a memory this session made.",
+    let remove = match saved.iter().any(|s| s.created && !s.removed) {
+        false => "",
+        true => " Answer \"remove <n>\" to delete a memory this session made.",
     };
     let first = items.first().map_or(1, |p| p.n);
     match items.len() {
@@ -885,8 +885,11 @@ pub fn batch(session: &str, saved: &[Save], items: &[Pending], dropped: &[Droppe
         n => {
             let _ = writeln!(
                 s,
-                "Reflection on {session}: {n} to decide. Answer \"ok\" for every item not marked \"answer it\", or per item (\"{first} yes, {} no\"), or \"none\", or \"skip\" to leave this session out.{remove}",
-                first + 1
+                "Reflection on {session}: {n} to decide. Answer \"ok\" for every item not marked \"answer it\", or per item (\"{}\"), or \"none\", or \"skip\" to leave this session out.{remove}",
+                match n {
+                    1 => format!("{first} yes"),
+                    _ => format!("{first} yes, {} no", first + 1),
+                }
             );
         }
     }
@@ -949,7 +952,7 @@ fn save_line(v: &Save) -> String {
         );
     }
     if !v.created {
-        line.push_str(" (an edit of a memory that was there: not removed here)");
+        line.push_str(" (a memory that was there before this session: not removed here)");
     }
     if v.removed {
         line.push_str(" (removed)");
@@ -1496,12 +1499,16 @@ pub fn brief(
                 s,
                 "  {}",
                 squash(&format!(
-                    "{} {} at {}: \"{}\" ({})",
+                    "{} {} at {}: \"{}\" ({}{})",
                     v.memory,
                     v.path,
                     v.at,
                     v.text,
-                    v.origin.label()
+                    v.origin.label(),
+                    match v.created {
+                        true => "",
+                        false => "; it was there before this session, so it cannot be removed",
+                    }
                 ))
             );
         }

@@ -159,6 +159,16 @@ Each test names the change that would break it; temp dirs only.
   dismiss is refused; the removed flag is kept before the ledger write; a
   one-word save can be the person's; the saves file checks its session
   id; module pointers name project.md; "undo" reads "delete".
+- 2026-12-02: code review cycle 2 (the last): correctness, security and
+  comment-hygiene PASS WITH NOTES; every cycle-1 finding fixed. Fixed its
+  medium (a delete, or a sub-session's create, could vouch for an older
+  memory moved onto a path the session made): a delete or a rename from
+  a path not made here leaves the path not made. Also fixed: a memory
+  changed since the batch is not removed (its hash is kept); the
+  header's example and its remove offer follow what can be answered; the
+  brief tells the reflector which saves cannot be removed; comment
+  wording. Left, in project.md: a directory's rename is not followed.
+  Not re-reviewed: the retry budget is spent.
 - 2026-12-02: gates on the first cut: `just ci`, `claude_live` (9) and
   `claude_installed` (1) on Claude Code 2.1.330 against the loopback
   stub, `ghost-in-shell/tests/rollback` (its memory-line check now

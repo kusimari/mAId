@@ -1510,7 +1510,7 @@ fn an_edit_of_a_memory_that_was_there_is_shown_and_never_removed() {
     let saves = save::kept(&w.config, &s).unwrap();
     assert!(!saves[0].created);
     assert!(batch(&s, &saves, &[], &[])
-        .contains("an edit of a memory that was there: not removed here"));
+        .contains("a memory that was there before this session: not removed here"));
     let out = removal::remove(&w.config, &w.ghost, &s, &[1]).unwrap();
     assert_eq!(out[0].outcome, "failed");
     assert!(
@@ -1594,5 +1594,95 @@ fn the_batchs_example_numbers_are_its_first_decisions() {
     fresh["change"] = json!("quote paths");
     let (kept, _) = w.check(json!([fresh]));
     let saves = save::kept(&w.config, &w.bundle.session).unwrap();
-    assert!(batch("s", &saves, &kept, &[]).contains("per item (\"3 yes, 4 no\")"));
+    assert!(batch("s", &saves, &kept, &[]).contains("per item (\"3 yes\")"));
+    let two = [
+        kept[0].clone(),
+        Pending {
+            n: 4,
+            ..kept[0].clone()
+        },
+    ];
+    assert!(batch("s", &saves, &two, &[]).contains("per item (\"3 yes, 4 no\")"));
+}
+
+/// A Did on the personal memory's server.
+fn call(at: &str, tool: &str, input: Value) -> crate::experience::Did {
+    crate::experience::Did {
+        at: at.into(),
+        tool: format!("mcp__personal-memory__{tool}"),
+        input: input.to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    }
+}
+
+fn renames_too(w: &World) -> Ghost {
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_create", "memory_rename"]);
+    fs::write(&unit, v.to_string()).unwrap();
+    crate::testing::ghost_of(&w.root.join("parts"))
+}
+
+#[test]
+fn a_memory_moved_onto_a_path_the_session_made_and_deleted_is_not_made_here() {
+    let mut w = World::new();
+    fs::write(w.root.join("store/memory/a.md"), untagged()).unwrap();
+    w.bundle.did.extend([
+        call("t:100", "memory_create", json!({"path": "/memories/a.md"})),
+        call("t:101", "memory_delete", json!({"path": "/memories/a.md"})),
+        call(
+            "t:102",
+            "memory_rename",
+            json!({"old_path": "/memories/old.md", "new_path": "/memories/a.md"}),
+        ),
+    ]);
+    let found = save::found(&renames_too(&w), &w.bundle);
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].created, "{found:?}");
+}
+
+#[test]
+fn a_sub_sessions_create_cannot_vouch_for_a_path_the_parent_moved_an_older_memory_onto() {
+    let mut w = World::new();
+    fs::write(w.root.join("store/memory/a.md"), untagged()).unwrap();
+    let mut sub = w.bundle.clone();
+    sub.did = vec![call(
+        "s:1",
+        "memory_create",
+        json!({"path": "/memories/a.md"}),
+    )];
+    sub.sub_sessions.clear();
+    w.bundle.did.extend([
+        call(
+            "t:100",
+            "memory_rename",
+            json!({"old_path": "/memories/a.md", "new_path": "/memories/b.md"}),
+        ),
+        call(
+            "t:101",
+            "memory_rename",
+            json!({"old_path": "/memories/old.md", "new_path": "/memories/a.md"}),
+        ),
+    ]);
+    w.bundle.sub_sessions.push(sub);
+    let found = save::found(&renames_too(&w), &w.bundle);
+    let a = found.iter().find(|s| s.path == "/memories/a.md").unwrap();
+    assert!(!a.created, "{found:?}");
+}
+
+#[test]
+fn a_memory_changed_since_the_batch_is_not_removed() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    w.check(json!([]));
+    fs::write(
+        w.root.join("store/memory/imperative.md"),
+        "a later session's text",
+    )
+    .unwrap();
+    let out = removal::remove(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
+    assert!(out[0].text.contains("changed since the batch"), "{out:?}");
+    assert!(sent(&w).is_empty());
 }

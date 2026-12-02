@@ -449,6 +449,7 @@ mod tests {
             origin: crate::adaptation::SaveOrigin::Agent,
             words: None,
             created: true,
+            hash: String::new(),
             removal: None,
             removed: false,
         }

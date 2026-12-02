@@ -53,6 +53,9 @@ pub struct Save {
     /// which a removal would take away whole, so none is offered.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub created: bool,
+    /// Its text's hash at the batch: a remove takes only what was shown.
+    #[serde(default)]
+    pub hash: String,
     /// The reflector's proposal to remove it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removal: Option<Removal>,
@@ -61,16 +64,20 @@ pub struct Save {
     pub removed: bool,
 }
 
-/// The memory a tool call writes on, when it is a write its declaration
-/// names, on its own server: `mcp__<name>__<tool>`, or a plugin's
-/// `mcp__plugin_<p>_<name>__<tool>`.
-fn written_by<'a>(ghost: &'a Ghost, tool: &str) -> Option<&'a BringIn> {
+/// The memory a tool call changes, when it is a write or the delete its
+/// declaration names, on its own server: `mcp__<name>__<tool>`, or a
+/// plugin's `mcp__plugin_<p>_<name>__<tool>`; and whether it deletes.
+fn written_by<'a>(ghost: &'a Ghost, tool: &str) -> Option<(&'a BringIn, bool)> {
     let (server, call) = tool.strip_prefix("mcp__")?.split_once("__")?;
-    ghost.bring_ins.iter().find(|b| {
-        is_memory(b)
-            && on_server(server, &b.name)
-            && b.declaration()
-                .is_some_and(|d| d.writes.iter().any(|w| w == call))
+    ghost.bring_ins.iter().find_map(|b| {
+        let d = b
+            .declaration()
+            .filter(|_| is_memory(b) && on_server(server, &b.name))?;
+        if d.delete.as_deref() == Some(call) {
+            Some((b, true))
+        } else {
+            d.writes.iter().any(|w| w == call).then_some((b, false))
+        }
     })
 }
 
@@ -88,8 +95,9 @@ fn on_server(server: &str, memory: &str) -> bool {
 /// Every memory a declared write in the session or its sub-sessions saved,
 /// that is in its store now, once each, numbered from 1.
 pub fn found(ghost: &Ghost, bundle: &Bundle) -> Vec<Save> {
-    let mut created = BTreeSet::new();
-    created_in(ghost, bundle, &mut created);
+    let (mut made, mut unsure) = (BTreeSet::new(), BTreeSet::new());
+    created_in(ghost, bundle, &mut made, &mut unsure);
+    let created = &made - &unsure;
     let mut out: Vec<Save> = vec![];
     found_into(ghost, bundle, &created, &mut out);
     for (i, s) in out.iter_mut().enumerate() {
@@ -98,40 +106,52 @@ pub fn found(ghost: &Ghost, bundle: &Bundle) -> Vec<Save> {
     out
 }
 
-/// Each declared write that did not fail, in order: its memory, the
-/// memory tool's command, and its input.
-fn writes<'a>(ghost: &'a Ghost, bundle: &'a Bundle) -> Vec<(&'a BringIn, &'a str, Value, &'a str)> {
+/// One declared write or delete that did not fail: its memory, the memory
+/// tool's command, its input, where the call is, and whether it deletes.
+type Write<'a> = (&'a BringIn, &'a str, Value, &'a str, bool);
+
+/// Each declared write or delete of `bundle` that did not fail, in order.
+fn writes<'a>(ghost: &'a Ghost, bundle: &'a Bundle) -> Vec<Write<'a>> {
     bundle
         .did
         .iter()
         .filter(|d| !d.failed)
         .filter_map(|d| {
-            let m = written_by(ghost, &d.tool)?;
+            let (m, deletes) = written_by(ghost, &d.tool)?;
             let call = d.tool.rsplit_once("__")?.1;
             let input = serde_json::from_str::<Value>(&d.input).ok()?;
-            Some((m, call, input, d.at.as_str()))
+            Some((m, call, input, d.at.as_str(), deletes))
         })
         .collect()
 }
 
-/// The memories the session made: a `memory_create` that did not fail
-/// (it fails on a file that is there), followed through each rename.
-fn created_in(ghost: &Ghost, bundle: &Bundle, out: &mut BTreeSet<(String, String)>) {
-    for (m, call, input, _) in writes(ghost, bundle) {
+type Paths = BTreeSet<(String, String)>;
+
+/// The memories the session made (`made`): a `memory_create` that did not
+/// fail (it fails on a file that is there), followed through its renames.
+/// A path a delete names, or a rename from a path not made here, goes in
+/// `unsure`, and is not counted made: so is any such path whose order
+/// against a sub-session's calls cannot be told.
+fn created_in(ghost: &Ghost, bundle: &Bundle, made: &mut Paths, unsure: &mut Paths) {
+    for (m, call, input, _, deletes) in writes(ghost, bundle) {
         let key = |k: &str| input[k].as_str().map(|p| (id(m), p.to_string()));
-        match call {
-            "memory_create" => out.extend(key("path")),
-            _ => {
-                if let (Some(old), Some(new)) = (key("old_path"), key("new_path")) {
-                    if out.remove(&old) {
-                        out.insert(new);
-                    }
-                }
+        if deletes {
+            if let Some(p) = key("path") {
+                made.remove(&p);
+                unsure.insert(p);
+            }
+        } else if call == "memory_create" {
+            made.extend(key("path"));
+        } else if let (Some(old), Some(new)) = (key("old_path"), key("new_path")) {
+            if made.remove(&old) {
+                made.insert(new);
+            } else {
+                unsure.insert(new);
             }
         }
     }
     for sub in &bundle.sub_sessions {
-        created_in(ghost, sub, out);
+        created_in(ghost, sub, made, unsure);
     }
 }
 
@@ -141,7 +161,10 @@ fn found_into(
     created: &BTreeSet<(String, String)>,
     out: &mut Vec<Save>,
 ) {
-    for (m, _, input, at) in writes(ghost, bundle) {
+    for (m, _, input, at, deletes) in writes(ghost, bundle) {
+        if deletes {
+            continue;
+        }
         // A rename's memory is where it went.
         let Some(path) = input["path"].as_str().or(input["new_path"].as_str()) else {
             continue;
@@ -171,6 +194,7 @@ fn found_into(
             origin,
             words,
             created: created.contains(&(id(m), path.to_string())),
+            hash: hash(&file),
             removal: None,
             removed: false,
         });
@@ -198,6 +222,11 @@ pub fn file_of(m: &BringIn, path: &str) -> Option<PathBuf> {
         return None;
     }
     Some(file)
+}
+
+/// A memory text's hash, as a save keeps it.
+pub fn hash(text: &str) -> String {
+    format!("{:016x}", crate::expression::delivery::fnv1a(text))
 }
 
 fn in_store(m: &BringIn, path: &str) -> Option<String> {
@@ -325,6 +354,7 @@ mod tests {
             origin: SaveOrigin::Agent,
             words: None,
             created: true,
+            hash: String::new(),
             removal: None,
             removed: false,
         };

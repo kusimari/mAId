@@ -887,7 +887,11 @@ save's line with its evidence; only the person's `{"remove": [<n>]}`,
 alone or beside `decide` (never with skip or dismiss), removes one
 (`removal.rs`), and only a memory the session made (a `memory_create`
 that did not fail, followed through renames; a rename's save is its
-`new_path`): an edit of one that was there is shown, never removed.
+`new_path`; a path the declared `delete` names, or a rename from a path
+not made here, is not made here, whatever the order of a sub-session's
+calls; a directory's rename is not followed, so saves under it go
+unshown): an edit of one that was there is shown, never removed, and a
+memory whose text changed since the batch is not removed.
 Every number is checked first, then the memory's `serve` takes out its index line
 (`memory_str_replace`) and the file (the declared `delete`); a borrowed
 memory, or one with no `delete`, removes nothing and says why. The

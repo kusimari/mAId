@@ -177,8 +177,12 @@ fn remove_one(ghost: &Ghost, s: &Save) -> Result<(), String> {
         .filter(|b| is_memory(b))
         .ok_or_else(|| format!("{} is not a memory in the harness now", s.memory))?;
     let (argv, index, delete) = tools(m)?;
-    if !save::file_of(m, &s.path).is_some_and(|f| f.is_file()) {
-        return Err(format!("{} is not in its store now", s.path));
+    let file = save::file_of(m, &s.path)
+        .filter(|f| f.is_file())
+        .ok_or_else(|| format!("{} is not in its store now", s.path))?;
+    let now = ghost::contract::read_small(&file).map_err(|e| e.to_string())?;
+    if save::hash(&now) != s.hash {
+        return Err(format!("{} changed since the batch showed it", s.path));
     }
     let calls = calls(&index, &s.path, &delete).map_err(|e| format!("{e:#}"))?;
     let calls: Vec<(&str, Value)> = calls.iter().map(|(t, v)| (t.as_str(), v.clone())).collect();
