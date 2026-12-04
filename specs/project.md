@@ -628,7 +628,9 @@ ignores it:
   `ghost-in-shell.state.promote` (`auto`, `propose` or `off`),
   `ghost-in-shell.requires` (commands, a comma list), `ghost-in-shell.record`
   (pointers, a comma list), `ghost-in-shell.bind.<key>` (where a config key's
-  value comes from), `ghost-in-shell.persona` and `ghost-in-shell.repository`;
+  value comes from), `ghost-in-shell.persona`, `ghost-in-shell.writes` (tool
+  names, a comma list), `ghost-in-shell.delete` and
+  `ghost-in-shell.repository`;
 - a plugin manifest: `extensions["ghost-in-shell"]`, and an MCP server's
   `server.json`: `_meta["ghost-in-shell"]`, each the same fields as one JSON
   object (lists as arrays; `config` as `{ "<key>": { "about", "secret",
@@ -640,7 +642,10 @@ ignores it:
 contract the ghost does not know, or of none, is unreadable, and named. A
 unit with no declaration is undeclared: its standard's own description
 stands in for `job`. `persona`, on a memory bring-in only: the persona it
-remembers for. `repository`: where a change to it is proposed; on a
+remembers for. `writes` and `delete`, on a memory bring-in only: the tools
+of its server that change its store, which is how a save is found, and the
+one that removes a memory, which a removal goes through; with no `writes`
+no save is found, with no `delete` none is removed. `repository`: where a change to it is proposed; on a
 plugin, its standard `repository` field stands, and the units it ships
 take it.
 
@@ -732,7 +737,8 @@ every bring-in's line, session or turn, its other bound file and dir
 locations by key (`locations: learned
 <path>, ...`: a config value, not a state tier or a secret, that is an
 absolute path), so a skill reads a location only where the session names
-it and never through a default path; the
+it and never through a default path; a persona memory's line ending
+`saves: free, judged at reflection`; the
 environment, how many bring-ins are ready and why each other one is not;
 and the pending count, with how many sessions wait to be reflected on. It
 adds a line for bring-in names two parts both bring in, when there are
@@ -857,15 +863,47 @@ the map (or `harness`); a habit's tier is declared and bound. A
 sub-agent's prompt is its dispatcher's words, and a command's output in
 the person's turn is tool content.
 
-**Saved in memory, and rules moved into the bring-in.** The batch also
-lists every memory this session saved in a persona's memory: a
-`memory_create` or `memory_str_replace` call that did not fail, in the
-session or a sub-session, on a memory bring-in's server
+**Saved in memory, judged at reflection, and rules moved into the
+bring-in.** The agent saves to memory freely in the session; reflection
+judges what went there. The batch lists
+every memory this session saved in a persona's memory, numbered before
+the decisions: a call that did not fail to a tool its declaration names in
+`writes`, in the session or a sub-session, on a memory bring-in's server
 (`mcp__<name>__<tool>`, or a plugin's `mcp__plugin_<p>_<name>__<tool>`),
-whose file is in that store now. Each is a "saved in memory" line with
-its memory and persona, saying it stays there until the person removes
-it: a memory tagged `metadata.bring-in` with a declared bring-in names
-that bring-in and its rule; any other shows its description. A habit
+whose file is in that store now (`adaptation/save.rs`); Claude Code's own
+`Edit`, `MultiEdit` or `Write` on a file the memory serves counts too
+(never as made by the session; a Bash write is not seen, backlog
+`held-saves-file-writes`). Each line has its memory and persona, its text
+as the call wrote it (a memory tagged `metadata.bring-in` with a declared
+bring-in names that bring-in and its rule; any other shows its
+description; an edit, its new text), with `edited since: now "<text>"`
+when the file no longer holds it (its description, or its body, compared),
+its origin and the person's words that led to it. The origin
+(`save_origin.rs`) counts the written text's words in the person's turns and
+the tool results before the call: the person's when their best turn holds
+at least a third (2 at least) and as many as any tool result, else tool
+or web content when one does, else the agent's own; the words shown are
+that turn, else the person's last before it (a sub-agent's save has its
+own turns, so none). The saves are kept per
+session under `<state>/saves/`, not as pending items, so a save waits for
+nothing and the session settles as before. The reflector may flag a save
+(a finding with `save`, its path), checked as any finding and shown on the
+save's line with its evidence; only the person's `{"remove": [<n>]}`,
+alone or beside `decide` (never with skip or dismiss), removes one
+(`removal.rs`), and only a memory the session made (a `memory_create`
+that did not fail, followed through renames; a rename's save is its
+`new_path`; a path the declared `delete` names, or a rename from a path
+not made here, is not made here, whatever the order of a sub-session's
+calls; a directory's rename is not followed, so saves under it go
+unshown): an edit of one that was there is shown, never removed, and a
+memory whose text changed since the batch is not removed.
+Every number is checked first, then the memory's `serve` takes out its index line
+(`memory_str_replace`) and the file (the declared `delete`); a borrowed
+memory, or one with no `delete`, removes nothing and says why. The
+reflector also proposes a nature finding when the saves show a pattern:
+the memory's declaration or its server's instructions or tools on the
+memory's target, the genome's wording or a permission rule on `harness`.
+A habit
 finding that would add a memory saved this session again (on the memory
 it names, the same file or the same text) is dropped as saved in memory
 this session, so a correction the agent saved itself is reported, not
@@ -912,8 +950,10 @@ is `- <date> · <entry>` and a `source:` line under its first `## `
 heading, newest first; a new file gets `## <Key> rules`. The **ledger**
 (`<state>/ledger.jsonl`) keeps what each reflection saw (friction by
 tool, corrections by thing; a session's last reflection counts) and each
-decision and each dismissal; `ghost-claude ledger` counts them by thing
-(findings decided and accepted) and the sessions dismissed.
+decision, each dismissal, each reflection's saves and each save removed;
+`ghost-claude ledger` counts them by thing (findings decided and accepted,
+and on a memory its saves kept and removed, a session's by its last
+reflection) and the sessions dismissed.
 
 **Whole-status.** `just status --whole [agent]` reads every install
 record, then every old part list (`plain/src/status.rs`) and reports each entry, per harness and part, in one of seven
@@ -1137,7 +1177,9 @@ habit goes to the store. The core writes an accepted habit through the
 server itself: it runs `serve`, calls the memory tool one request at a
 time, stopping at the first that fails (`memory_create`, then the index
 line by `memory_insert`, or `memory_create` for a new index; a remove by
-`memory_str_replace` and `memory_delete`), and stops it. `index` is then
+`memory_str_replace` and the declared `delete`), and stops it. Its
+declaration names `writes` (`memory_create`, `memory_str_replace`,
+`memory_insert`, `memory_rename`) and `delete` (`memory_delete`). `index` is then
 `<dir>/<file>`, the dir the server serves as `/memories`; so the store is left as any other memory write leaves it. pensieve
 does no git, so a habit reaches another environment when the person syncs
 the store.
@@ -1372,7 +1414,10 @@ mAId/
 │   │   │   └── source.rs   session sources: the traits a shell's own sources fill
 │   │   ├── src/sleep.rs    sleep marks: sessions waiting to be reflected on
 │   │   ├── src/adaptation.rs   findings, the guards, the decision batch, the routes
-│   │   │   ├── moves.rs    what a session saved in memory, and a bring-in's rules moved into its text
+│   │   │   ├── save.rs     what a session saved in memory, numbered and kept per session
+│   │   │   ├── save_origin.rs  where a save came from: the person, the agent, a tool
+│   │   │   ├── removal.rs  a save or memory removed through the memory's declared delete
+│   │   │   ├── moves.rs    a bring-in's rules saved in memory, moved into its text
 │   │   │   ├── memory.rs   a persona memory written through its server, MCP over stdio
 │   │   │   └── ledger.rs   what reflections saw and the person decided
 │   │   ├── src/files.rs    whole-file writes

@@ -23,7 +23,7 @@ pub struct Input {
 /// The keys that are the person's own, not this shell's: exactly what
 /// `infusion::adaptation` reads of a call's input. A key it learns to read
 /// has to be added here too, or it never reaches it.
-const OWN: [&str; 4] = ["decide", "dismiss", "findings", "corrections"];
+const OWN: [&str; 5] = ["decide", "remove", "dismiss", "findings", "corrections"];
 
 /// The keys that say where the session is. A value of another type than a
 /// string is refused rather than dropped, since dropping it would answer
@@ -126,9 +126,12 @@ mod tests {
     #[test]
     fn only_the_persons_own_keys_are_passed_through() {
         let got = read(&json!({"session_id": "s", "cwd": "/w", "decide": "ok",
-            "findings": [], "nonsense": 1}))
+            "remove": [2], "findings": [], "nonsense": 1}))
         .unwrap();
-        assert_eq!(got.own, json!({"decide": "ok", "findings": []}));
+        assert_eq!(
+            got.own,
+            json!({"decide": "ok", "remove": [2], "findings": []})
+        );
         assert_eq!(read(&json!({"cwd": "/w"})).unwrap().own, Value::Null);
     }
 

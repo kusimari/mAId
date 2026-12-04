@@ -7,11 +7,16 @@
 //! - habits (a persona's memory, a bring-in's tier) are written;
 //! - nature (a bring-in, a skill, the harness) is only proposed;
 //! - a borrowed bring-in gets a note for its lender, never a change;
-//! - what cannot be placed on a persona is asked, never written.
+//! - what cannot be placed on a persona is asked, never written;
+//! - what the session saved to memory is shown, and removed on the
+//!   person's word (`save`, `save_origin`, `removal`).
 
 pub mod ledger;
 pub mod memory;
 mod moves;
+mod removal;
+mod save;
+mod save_origin;
 
 use crate::call::{Call, Infusion, Item};
 use crate::experience::{locate, pack, squash, Bundle, Who};
@@ -111,6 +116,10 @@ pub struct Finding {
     pub contradicts: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,
+    /// The path of a memory this session saved, as the brief lists it:
+    /// the finding proposes removing that save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save: Option<String>,
 }
 
 /// What the reflector returns.
@@ -141,6 +150,9 @@ pub enum Action {
         serve: String,
         /// The index's bound path, read to place the index line.
         index: PathBuf,
+        /// For a remove: the tool the memory declares as its delete.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delete: Option<String>,
     },
     /// A bring-in's tier file.
     Tier { tier: String, path: PathBuf },
@@ -291,7 +303,7 @@ fn tiers(b: &BringIn) -> Vec<(TierName, String)> {
 
 /// A persona memory: a permanent tier with a memory index (project.md
 /// "Memory").
-fn is_memory(b: &BringIn) -> bool {
+pub(crate) fn is_memory(b: &BringIn) -> bool {
     b.declaration().is_some_and(|d| {
         d.state.as_ref().is_some_and(|s| s.permanent.is_some()) && d.config.contains_key("index")
     })
@@ -328,7 +340,9 @@ pub fn check(
         .into_iter()
         .map(|(w, t)| (w, squash(t)))
         .collect();
-    let saved = moves::saved(ghost, bundle);
+    let mut saved = save::found(ghost, bundle);
+    // The decisions are numbered after the saves.
+    let first = saved.len() + 1;
     let (mut kept, mut dropped) = (vec![], vec![]);
     for (i, f) in reflection.findings.into_iter().enumerate() {
         let drop = |why: String| Dropped {
@@ -366,6 +380,16 @@ pub fn check(
             dropped.push(drop(why));
             continue;
         }
+        if f.save.is_some() {
+            let why = match (f.kind, f.op) {
+                (Kind::Habit, Op::Remove) => removal::propose(ghost, &mut saved, &f).err(),
+                _ => Some("save is only for a removal (kind habit, op remove)".into()),
+            };
+            if let Some(why) = why {
+                dropped.push(drop(why));
+            }
+            continue;
+        }
         if let Some(s) = saved_already(ghost, &saved, &f) {
             dropped.push(drop(format!(
                 "saved in memory this session ({} {})",
@@ -387,7 +411,7 @@ pub fn check(
                 }
                 kept.push(Pending {
                     session: session.clone(),
-                    n: kept.len() + 1,
+                    n: first + kept.len(),
                     finding: f,
                     target,
                     persona,
@@ -411,7 +435,7 @@ pub fn check(
             }),
             Ok((target, persona, action, needs)) => kept.push(Pending {
                 session: session.clone(),
-                n: kept.len() + 1,
+                n: first + kept.len(),
                 finding: f,
                 target,
                 persona,
@@ -426,6 +450,7 @@ pub fn check(
     for p in &kept {
         save(config, p)?;
     }
+    save::keep(config, session, &saved)?;
     Ok(Checked {
         kept,
         dropped,
@@ -436,7 +461,7 @@ pub fn check(
 /// The memory this session already saved that a habit would add again:
 /// on the memory it goes to (its persona's, when it names none), the same
 /// file, name or text.
-fn saved_already<'a>(ghost: &Ghost, saved: &'a [Saved], f: &Finding) -> Option<&'a Saved> {
+fn saved_already<'a>(ghost: &Ghost, saved: &'a [Save], f: &Finding) -> Option<&'a Save> {
     if f.kind != Kind::Habit || f.op != Op::Add {
         return None;
     }
@@ -467,7 +492,7 @@ fn saved_already<'a>(ghost: &Ghost, saved: &'a [Saved], f: &Finding) -> Option<&
                 .as_deref()
                 .zip(s.name.as_deref())
                 .is_some_and(|(a, b)| same(a, b))
-            || texts.iter().any(|t| same(t, &s.rule) || same(t, &s.body)))
+            || texts.iter().any(|t| same(t, &s.text) || same(t, &s.body)))
     })
 }
 
@@ -475,7 +500,7 @@ fn saved_already<'a>(ghost: &Ghost, saved: &'a [Saved], f: &Finding) -> Option<&
 pub struct Checked {
     pub kept: Vec<Pending>,
     pub dropped: Vec<Dropped>,
-    pub saved: Vec<Saved>,
+    pub saved: Vec<Save>,
 }
 
 /// What the batch shows and a write puts in later context is one plain
@@ -648,6 +673,10 @@ fn habit(b: &BringIn, f: &Finding) -> Result<Action, String> {
         memory::argv(serve).map_err(|e| e.to_string())?;
         let index = value(b, "index").ok_or_else(|| format!("{}'s index is not bound", id(b)))?;
         let index = contained(at, index)?;
+        let delete = match f.op {
+            Op::Remove => Some(removal::delete_of(b)?),
+            Op::Add => None,
+        };
         let title = f
             .title
             .as_deref()
@@ -666,6 +695,7 @@ fn habit(b: &BringIn, f: &Finding) -> Result<Action, String> {
         return Ok(Action::Memory {
             serve: serve.into(),
             index,
+            delete,
         });
     }
     let promote = b
@@ -839,18 +869,27 @@ fn remove(p: &Path) -> io::Result<()> {
     }
 }
 
-/// The decision batch: what this session saved in memory, one line per
-/// item, then what was dropped.
-pub fn batch(session: &str, saved: &[Saved], items: &[Pending], dropped: &[Dropped]) -> String {
+/// The decision batch: each save this session made to memory, numbered,
+/// then one line per item, then what was dropped.
+pub fn batch(session: &str, saved: &[Save], items: &[Pending], dropped: &[Dropped]) -> String {
     let mut s = String::new();
+    let remove = match saved.iter().any(|s| s.kept_because.is_none() && !s.removed) {
+        false => "",
+        true => " Answer \"remove <n>\" to delete a memory this session made.",
+    };
+    let first = items.first().map_or(1, |p| p.n);
     match items.len() {
         0 => {
-            let _ = writeln!(s, "Reflection on {session}: nothing to decide.");
+            let _ = writeln!(s, "Reflection on {session}: nothing to decide.{remove}");
         }
         n => {
             let _ = writeln!(
                 s,
-                "Reflection on {session}: {n} to decide. Answer \"ok\" for every item not marked \"answer it\", or per item (\"1 yes, 2 no\"), or \"none\", or \"skip\" to leave this session out."
+                "Reflection on {session}: {n} to decide. Answer \"ok\" for every item not marked \"answer it\", or per item (\"{}\"), or \"none\", or \"skip\" to leave this session out.{remove}",
+                match n {
+                    1 => format!("{first} yes"),
+                    _ => format!("{first} yes, {} no", first + 1),
+                }
             );
         }
     }
@@ -859,27 +898,10 @@ pub fn batch(session: &str, saved: &[Saved], items: &[Pending], dropped: &[Dropp
     if !saved.is_empty() {
         let _ = writeln!(
             s,
-            "  saved in memory this session (it stays there until you remove it):"
+            "  saved in memory this session (each stays unless you answer \"remove <n>\"):"
         );
         for v in saved {
-            let who = v
-                .persona
-                .as_deref()
-                .map(|x| format!(" [{x}]"))
-                .unwrap_or_default();
-            let thing = v
-                .thing
-                .as_deref()
-                .map(|t| format!("{t}, in "))
-                .unwrap_or_default();
-            let _ = writeln!(
-                s,
-                "    {}",
-                squash(&format!(
-                    "{thing}{}{who} {}: \"{}\"",
-                    v.memory, v.path, v.rule
-                ))
-            );
+            let _ = writeln!(s, "  {}. {}", v.n, squash(&save_line(v)));
         }
     }
     for p in items {
@@ -892,6 +914,55 @@ pub fn batch(session: &str, saved: &[Saved], items: &[Pending], dropped: &[Dropp
         }
     }
     s
+}
+
+fn save_line(v: &Save) -> String {
+    let who = v
+        .persona
+        .as_deref()
+        .map(|x| format!(" [{x}]"))
+        .unwrap_or_default();
+    let thing = v
+        .thing
+        .as_deref()
+        .map(|t| format!("{t}, in "))
+        .unwrap_or_default();
+    let words = v
+        .words
+        .as_deref()
+        .map(|w| format!(", after you said \"{w}\""))
+        .unwrap_or_default();
+    let now = v
+        .now
+        .as_deref()
+        .map(|n| format!(", edited since: now \"{n}\""))
+        .unwrap_or_default();
+    let mut line = format!(
+        "{thing}{}{who} {}: \"{}\" ({}{words}{now})",
+        v.memory,
+        v.path,
+        v.text,
+        v.origin.label()
+    );
+    if let Some(r) = &v.removal {
+        let quote = r
+            .evidence
+            .first()
+            .map(|e| format!("; evidence \"{}\"", e.quote))
+            .unwrap_or_default();
+        let _ = write!(
+            line,
+            "; the reflector proposes removing it: {}{quote}",
+            r.change
+        );
+    }
+    if let Some(why) = &v.kept_because {
+        let _ = write!(line, " ({why}: not removed here)");
+    }
+    if v.removed {
+        line.push_str(" (removed)");
+    }
+    line
 }
 
 fn line(p: &Pending) -> String {
@@ -1131,6 +1202,7 @@ pub fn dismiss(config: &Config, sessions: &[String]) -> Result<()> {
     }
     for s in sessions {
         clear(config, s)?;
+        save::forget(config, s)?;
         crate::sleep::set_decided(config, s)?;
         remove(&config.briefed(s))?;
         crate::adaptation::ledger::dismissed(config, s)?;
@@ -1144,7 +1216,11 @@ fn apply(config: &Config, p: &Pending) -> Result<String> {
     match &p.action {
         Action::Already { tier } => Ok(format!("already in {tier}")),
         Action::Unplaced => bail!("not placed on a persona"),
-        Action::Memory { serve, index } => write_memory(serve, index, f, &p.session),
+        Action::Memory {
+            serve,
+            index,
+            delete,
+        } => write_memory(serve, index, delete.as_deref(), f, &p.session),
         Action::Tier { tier, path } => {
             write_tier(path, tier, f.op, entry, &p.session)?;
             Ok(format!("{tier}: {}", path.display()))
@@ -1165,7 +1241,13 @@ fn yaml(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
 
-fn write_memory(serve: &str, index: &Path, f: &Finding, session: &str) -> Result<String> {
+fn write_memory(
+    serve: &str,
+    index: &Path,
+    delete: Option<&str>,
+    f: &Finding,
+    session: &str,
+) -> Result<String> {
     let argv = memory::argv(serve)?;
     let title = f.title.as_deref().unwrap_or("memory");
     let slug = slug(title);
@@ -1182,6 +1264,7 @@ fn write_memory(serve: &str, index: &Path, f: &Finding, session: &str) -> Result
     };
     let hook = f.change.lines().next().unwrap_or_default().trim();
     let line = format!("- [{title}]({slug}.md) - {hook}");
+    let removing;
     let calls: Vec<(&str, Value)> = match f.op {
         Op::Add => {
             let kind = f.memory_type.as_deref().unwrap_or("feedback");
@@ -1213,19 +1296,12 @@ fn write_memory(serve: &str, index: &Path, f: &Finding, session: &str) -> Result
             ]
         }
         Op::Remove => {
-            let old = current
-                .as_deref()
-                .and_then(|t| t.lines().find(|l| l.contains(&format!("]({slug}.md)"))))
-                .map(|l| format!("{l}\n"));
-            let mut calls = vec![];
-            if let Some(old) = old {
-                calls.push((
-                    "memory_str_replace",
-                    json!({"path": index_tool, "old_str": old, "new_str": ""}),
-                ));
-            }
-            calls.push(("memory_delete", json!({"path": file})));
-            calls
+            let delete = delete.context("the memory declares no delete tool")?;
+            removing = removal::calls(index, &file, delete)?;
+            removing
+                .iter()
+                .map(|(t, v)| (t.as_str(), v.clone()))
+                .collect()
         }
     };
     let answers = memory::call(&argv, &calls)?;
@@ -1411,12 +1487,41 @@ pub fn brief(
     transcript: &str,
     ghost: &Ghost,
     decided: &[String],
+    saved: &[Save],
 ) -> String {
     let mut s = format!(
         "Reflect on session {session}.\nExperience: {} (each entry's `at` is <file>:<line> in {transcript}, for the full text).\nTargets:\n{}",
         experience.display(),
         targets(ghost)
     );
+    if !saved.is_empty() {
+        let _ = writeln!(
+            s,
+            "Saved in memory this session (the batch lists each; judge each, and the pattern):"
+        );
+        for v in saved {
+            let _ = writeln!(
+                s,
+                "  {}",
+                squash(&format!(
+                    "{} {} at {}: \"{}\"{} ({}{})",
+                    v.memory,
+                    v.path,
+                    v.at,
+                    v.text,
+                    v.now
+                        .as_deref()
+                        .map(|n| format!(", edited since: now \"{n}\""))
+                        .unwrap_or_default(),
+                    v.origin.label(),
+                    v.kept_because
+                        .as_deref()
+                        .map(|w| format!("; cannot be removed: {w}"))
+                        .unwrap_or_default()
+                ))
+            );
+        }
+    }
     if !decided.is_empty() {
         let _ = writeln!(
             s,
@@ -1427,7 +1532,7 @@ pub fn brief(
         }
     }
     s.push_str(
-        "Return one JSON object, nothing else: {\"findings\": [{\"thing\", \"kind\": \"habit\"|\"nature\", \"tier\": \"local\"|\"permanent\", \"op\": \"add\"|\"remove\", \"persona\", \"guess\", \"title\", \"type\", \"change\", \"entry\", \"edit\", \"evidence\": [{\"quote\", \"at\"}], \"contradicts\", \"route\": \"backlog\"|\"worktree\"}], \"corrections\": [{\"at\", \"thing\"}]}. At most 7 findings; quote the session word for word.\n",
+        "Return one JSON object, nothing else: {\"findings\": [{\"thing\", \"kind\": \"habit\"|\"nature\", \"tier\": \"local\"|\"permanent\", \"op\": \"add\"|\"remove\", \"persona\", \"guess\", \"title\", \"type\", \"change\", \"entry\", \"edit\", \"evidence\": [{\"quote\", \"at\"}], \"contradicts\", \"route\": \"backlog\"|\"worktree\", \"save\"}], \"corrections\": [{\"at\", \"thing\"}]}. At most 7 findings; quote the session word for word.\n",
     );
     s
 }
@@ -1454,6 +1559,11 @@ fn briefed(ctx: &Infusion, call: &Call) -> Result<Bundle> {
 pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     let input = &call.input;
     let ghost = ctx.shell.ghost(None)?;
+    if !input["remove"].is_null() && (!input["dismiss"].is_null() || input["decide"] == "skip") {
+        anyhow::bail!(
+            "remove goes with a decision, not with skip or dismiss: send it on its own first"
+        );
+    }
     let item = if !input["dismiss"].is_null() {
         let sessions: Vec<String> = match &input["dismiss"] {
             Value::String(s) if s == "all" => sleep::waiting(&ctx.config)?
@@ -1490,13 +1600,34 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
             text: format!("skipped: nothing from {session} is applied\n"),
             data: serde_json::json!({ "dismissed": [session] }),
         }
-    } else if !input["decide"].is_null() {
+    } else if !input["decide"].is_null() || !input["remove"].is_null() {
         let session = call
             .session
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("name the session the decisions are for"))?;
+        let numbers: Vec<usize> = match &input["remove"] {
+            Value::Null => vec![],
+            Value::Array(ns) => ns
+                .iter()
+                .map(|v| {
+                    v.as_u64()
+                        .map(|n| n as usize)
+                        .ok_or_else(|| anyhow::anyhow!("remove takes save numbers, not {v}"))
+                })
+                .collect::<Result<_>>()?,
+            other => anyhow::bail!("remove is a list of save numbers, not {other}"),
+        };
+        // Every number is checked before anything is applied, so a bad one
+        // changes nothing.
+        let saves = save::kept(&ctx.config, session)?;
+        if let Some(n) = numbers.iter().find(|n| !saves.iter().any(|s| s.n == **n)) {
+            anyhow::bail!("no save {n} of session {session}: \"remove\" takes a save's number");
+        }
         let before = pending(&ctx.config, session)?;
-        let out = decide(&ctx.config, &ghost, session, &input["decide"])?;
+        let mut out = match input["decide"].is_null() {
+            true => vec![],
+            false => decide(&ctx.config, &ghost, session, &input["decide"])?,
+        };
         let changes: Vec<(Outcome, String, Vec<String>)> = out
             .iter()
             .map(|o| {
@@ -1510,6 +1641,8 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
             })
             .collect();
         ledger::decided(&ctx.config, session, &changes)?;
+        out.extend(removal::remove(&ctx.config, &ghost, session, &numbers)?);
+        out.sort_by_key(|o| o.n);
         let left = pending(&ctx.config, session)?.len();
         Item {
             id: "applied".into(),
@@ -1528,7 +1661,7 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
         let corrections = reflection.corrections.clone();
         let bundle = briefed(ctx, call)?;
         let c = check(&ctx.config, &ghost, &bundle, reflection)?;
-        ledger::seen(&ctx.config, &bundle, &corrections)?;
+        ledger::seen(&ctx.config, &bundle, &corrections, &c.saved)?;
         if c.kept.is_empty() {
             done(&ctx.config, &bundle.session)?;
         }
@@ -1546,6 +1679,7 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
         write_atomic(&briefed, serde_json::to_string(&bundle)?.as_bytes())
             .with_context(|| format!("cannot write {}", briefed.display()))?;
         let decided = ledger::decided_in(&ctx.config, &at.session)?;
+        let saved = save::found(&ghost, &bundle);
         Item {
             id: "brief".into(),
             text: brief(
@@ -1554,6 +1688,7 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
                 &at.transcript.display().to_string(),
                 &ghost,
                 &decided,
+                &saved,
             ),
             data: serde_json::json!({ "session": at.session, "experience": path }),
         }
@@ -1561,7 +1696,10 @@ pub fn adaptation(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     deliver(ctx, call, vec![item])
 }
 
-pub use moves::{Move, Saved};
+pub use moves::Move;
+pub use removal::Removal;
+pub use save::Save;
+pub use save_origin::SaveOrigin;
 
 #[cfg(test)]
 mod tests;

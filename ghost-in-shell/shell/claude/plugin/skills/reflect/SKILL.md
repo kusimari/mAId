@@ -1,7 +1,7 @@
 ---
 name: reflect
 description: 'Reflect on a session so the next one is better: "reflect", "close this session", "reflect on this session", "what did we learn", "reflect on the waiting sessions". Opens with `[reflect] applies`.'
-version: 1.0.0
+version: 1.1.0
 tags: [reflection, learning, memory, harness]
 metadata:
   ghost-in-shell.contract: "1"
@@ -76,6 +76,8 @@ on.
      the session stops waiting)
    - per item, "1 and 3 yes, 2 no": `{"decide": {"1": "yes", "2": "no", "3": "yes"}}`
    - a persona for an item, "4 is work": `{"decide": {"4": {"persona": "work"}}}`
+   - delete a memory the session saved, "remove 2": `{"remove": [2]}`,
+     beside "ok", "none" or per item when the person says both ("ok, remove 2": `{"decide": "ok", "remove": [2]}`)
 
    Show what the core says it applied, and say how many items are left
    if any.

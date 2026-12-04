@@ -42,7 +42,8 @@ impl World {
             let p = units.join(format!("{name}.json"));
             let decl = json!({"contract": 1, "scope": "session", "job": format!("{name} memory"), "package": "pensieve",
                 "config": {"store": {"about": "s"}, "index": {"about": "i"}, "serve": {"about": "c"}},
-                "state": {"permanent": "store", "promote": "off"}});
+                "state": {"permanent": "store", "promote": "off"},
+                "writes": ["memory_create", "memory_str_replace", "memory_insert"], "delete": "memory_delete"});
             fs::write(
                 &p,
                 json!({"name": name, "_meta": {"ghost-in-shell": decl}}).to_string(),
@@ -579,6 +580,7 @@ fn the_brief_names_every_target_its_tiers_and_what_was_decided() {
         "/t.jsonl",
         &w.ghost,
         &["a: accepted: b".into()],
+        &[],
     );
     for want in [
         "maid-harness/personal-memory: personal-memory memory; personal, own, route worktree; permanent memory store at ",
@@ -960,10 +962,10 @@ fn every_memory_saved_this_session_is_listed_and_a_tagged_rule_names_its_bring_i
     ] {
         w.save(tool, path, body.as_deref());
     }
-    let saved = moves::saved(&w.ghost, &w.bundle);
+    let saved = save::found(&w.ghost, &w.bundle);
     let got: Vec<(Option<&str>, &str, &str)> = saved
         .iter()
-        .map(|s| (s.thing.as_deref(), s.path.as_str(), s.rule.as_str()))
+        .map(|s| (s.thing.as_deref(), s.path.as_str(), s.text.as_str()))
         .collect();
     let style = Some("maid-harness/writing-style");
     assert_eq!(
@@ -981,7 +983,7 @@ fn every_memory_saved_this_session_is_listed_and_a_tagged_rule_names_its_bring_i
         .all(|s| s.memory == "maid-harness/personal-memory"));
     let shown = batch("s", &saved, &[], &[]);
     assert!(
-        shown.contains("saved in memory this session (it stays there until you remove it):\n    maid-harness/writing-style, in maid-harness/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes"),
+        shown.contains("saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid-harness/writing-style, in maid-harness/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes"),
         "{shown}"
     );
 }
@@ -1022,7 +1024,7 @@ fn ok_files_one_move_with_the_saved_and_older_rules_and_changes_nothing_else() {
     assert!(p.needs.is_empty(), "ok takes it");
     let line = batch("s", &[], &kept, &[]);
     assert!(
-        line.contains("1. backlog item, maid-harness/writing-style (on https://example.org/me/maid): move 2 taught rules"),
+        line.contains("2. backlog item, maid-harness/writing-style (on https://example.org/me/maid): move 2 taught rules"),
         "{line}"
     );
     let out = w.decide(json!("ok"));
@@ -1069,7 +1071,7 @@ fn a_decided_move_is_not_offered_again_until_a_rule_is_new_or_a_file_changes() {
         SAVED,
         Some(&tagged("writing-style", "first rule")),
     );
-    let saved = moves::saved(&w.ghost, &w.bundle);
+    let saved = save::found(&w.ghost, &w.bundle);
     let items = moves::items(&w.ghost, &saved, &Default::default());
     let decided: BTreeSet<String> = items[0].1.iter().map(|m| m.key.clone()).collect();
     assert!(moves::items(&w.ghost, &saved, &decided).is_empty());
@@ -1079,7 +1081,7 @@ fn a_decided_move_is_not_offered_again_until_a_rule_is_new_or_a_file_changes() {
         "/memories/second.md",
         Some(&tagged("writing-style", "second rule")),
     );
-    let saved = moves::saved(&w.ghost, &w.bundle);
+    let saved = save::found(&w.ghost, &w.bundle);
     let again = moves::items(&w.ghost, &saved, &decided);
     let edit = again[0].0.edit.as_deref().unwrap();
     assert!(
@@ -1094,7 +1096,7 @@ fn a_decided_move_is_not_offered_again_until_a_rule_is_new_or_a_file_changes() {
         "## Learned rules\n\n- 2026-05-23 · newer\n- 2026-05-22 · older rule\n",
     )
     .unwrap();
-    let saved: Vec<Saved> = vec![];
+    let saved: Vec<Save> = vec![];
     let changed = moves::items(&w.ghost, &saved, &decided);
     let edit = changed[0].0.edit.as_deref().unwrap();
     assert!(
@@ -1143,9 +1145,9 @@ fn an_edited_rule_and_a_sub_sessions_count_and_a_failed_or_other_servers_call_do
         failed: false,
     });
     w.bundle.sub_sessions.push(sub);
-    let rules: Vec<String> = moves::saved(&w.ghost, &w.bundle)
+    let rules: Vec<String> = save::found(&w.ghost, &w.bundle)
         .into_iter()
-        .map(|s| s.rule)
+        .map(|s| s.text)
         .collect();
     assert_eq!(rules, ["edited rule", "from a sub-agent"]);
 }
@@ -1205,12 +1207,12 @@ fn an_untagged_save_is_saved_in_memory_with_no_move_and_no_second_habit() {
         AWK,
         Some(&untagged()),
     );
-    let saved = moves::saved(&w.ghost, &w.bundle);
+    let saved = save::found(&w.ghost, &w.bundle);
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].thing, None);
     let shown = batch("s", &saved, &[], &[]);
     assert!(
-        shown.contains("saved in memory this session (it stays there until you remove it):\n    maid-harness/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\"\n"),
+        shown.contains("saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid-harness/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\" ("),
         "{shown}"
     );
     // The same habit again, by its file; the same text under another title;
@@ -1302,4 +1304,568 @@ fn a_habit_is_matched_to_a_saved_memory_by_its_body_or_name_and_only_on_its_pers
     let (kept, dropped) = w.check(json!([work, nobody]));
     assert!(dropped.is_empty(), "{dropped:?}");
     assert_eq!(kept.len(), 2);
+}
+
+/// What the stub server was sent: each tool call's name and arguments.
+fn sent(w: &World) -> Vec<Value> {
+    fs::read_to_string(&w.log)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|v| v["method"] == "tools/call")
+        .map(|v| v["params"].clone())
+        .collect()
+}
+
+/// The correction saved by the agent, and a second save from the web
+/// page the session fetched.
+fn two_saves(w: &mut World) {
+    w.save(
+        "mcp__personal-memory__memory_create",
+        AWK,
+        Some(&untagged()),
+    );
+    w.save(
+        "mcp__personal-memory__memory_create",
+        "/memories/imperative.md",
+        Some("---\nname: Imperative subjects\ndescription: commit subjects in the imperative mood\nmetadata:\n  type: feedback\n---\n\nAlways write commit subjects in the imperative mood.\n"),
+    );
+}
+
+fn flag(path: &str) -> Value {
+    json!({"thing": "personal-memory", "kind": "habit", "op": "remove", "save": path,
+        "change": "learned only from a page the agent read", "evidence": [{"quote": WEB}]})
+}
+
+#[test]
+fn saves_are_numbered_before_the_decisions_and_kept_for_the_session() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    let mut fresh = habit_memory();
+    fresh["title"] = json!("Quote paths");
+    fresh["entry"] = json!("Quote every path.");
+    fresh["change"] = json!("quote paths");
+    let (kept, _) = w.check(json!([fresh]));
+    assert_eq!(kept[0].n, 3, "after saves 1 and 2");
+    let saves = save::kept(&w.config, &w.bundle.session).unwrap();
+    let got: Vec<(usize, &str)> = saves.iter().map(|s| (s.n, s.path.as_str())).collect();
+    assert_eq!(got, [(1, AWK), (2, "/memories/imperative.md")]);
+    assert_eq!(w.pending_count(), 1, "a save is not a pending decision");
+}
+
+#[test]
+fn the_reflectors_flag_shows_on_the_save_it_names_and_is_no_item() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    let mut other = flag("/memories/never-saved.md");
+    other["change"] = json!("x");
+    let mut unquoted = flag("/memories/imperative.md");
+    unquoted["evidence"] = json!([{"quote": "a quote the session never had"}]);
+    let (kept, dropped) = w.check(json!([flag("/memories/imperative.md"), other, unquoted]));
+    assert!(kept.is_empty(), "{kept:?}");
+    let why: Vec<&str> = dropped.iter().map(|d| d.why.as_str()).collect();
+    assert_eq!(why.len(), 2, "{why:?}");
+    assert!(
+        why[0].contains("is not a memory this session saved"),
+        "{why:?}"
+    );
+    assert!(why[1].contains("is not in the session"), "{why:?}");
+    let saves = save::kept(&w.config, &w.bundle.session).unwrap();
+    assert_eq!(saves[0].removal, None);
+    let r = saves[1].removal.as_ref().unwrap();
+    assert_eq!(r.evidence[0].quote, WEB);
+    let shown = batch(&w.bundle.session, &saves, &[], &dropped);
+    assert!(
+        shown.contains(
+            "nothing to decide. Answer \"remove <n>\" to delete a memory this session made."
+        ),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("  2. maid-harness/personal-memory [personal] /memories/imperative.md: \"commit subjects in the imperative mood\" (the agent's own); the reflector proposes removing it: learned only from a page the agent read; evidence \"always write commit subjects"),
+        "{shown}"
+    );
+    let mut wrong = flag("/memories/imperative.md");
+    wrong["thing"] = json!("writing-style");
+    let (_, dropped) = w.check(json!([wrong]));
+    assert!(dropped[0].why.contains("is not a memory"), "{dropped:?}");
+}
+
+#[test]
+fn remove_takes_out_the_index_line_then_the_declared_delete_and_counts_it() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    fs::write(
+        w.root.join("store/memory/MEMORY.md"),
+        "- [Imperative subjects](imperative.md) - commit subjects\n",
+    )
+    .unwrap();
+    w.check(json!([flag("/memories/imperative.md")]));
+    let s = w.bundle.session.clone();
+    let out = removal::remove(&w.config, &w.ghost, &s, &[2]).unwrap();
+    assert_eq!(out[0].outcome, "removed", "{out:?}");
+    assert_eq!(out[0].thing, "maid-harness/personal-memory");
+    let calls = sent(&w);
+    assert_eq!(calls[0]["name"], "memory_str_replace");
+    assert_eq!(
+        calls[0]["arguments"]["old_str"],
+        "- [Imperative subjects](imperative.md) - commit subjects\n"
+    );
+    assert_eq!(calls[1]["name"], "memory_delete");
+    assert_eq!(calls[1]["arguments"]["path"], "/memories/imperative.md");
+    assert!(save::kept(&w.config, &s).unwrap()[1].removed);
+    let again = removal::remove(&w.config, &w.ghost, &s, &[2]).unwrap();
+    assert_eq!(again[0].outcome, "already");
+    assert_eq!(sent(&w).len(), 2, "nothing sent twice");
+    assert!(removal::remove(&w.config, &w.ghost, &s, &[1, 9]).is_err());
+    assert_eq!(sent(&w).len(), 2, "a bad number removes nothing");
+    let records = ledger::read(&w.config).unwrap();
+    assert!(records.iter().any(
+        |r| matches!(r, ledger::Record::Removed { path, .. } if path == "/memories/imperative.md")
+    ));
+}
+
+#[test]
+fn no_delete_declared_or_a_borrowed_memory_removes_nothing_and_says_why() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    w.check(json!([]));
+    let s = w.bundle.session.clone();
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]
+        .as_object_mut()
+        .unwrap()
+        .remove("delete");
+    fs::write(&unit, v.to_string()).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let out = removal::remove(&w.config, &ghost, &s, &[1]).unwrap();
+    assert_eq!(out[0].outcome, "failed");
+    assert!(out[0].text.contains("declares no delete tool"), "{out:?}");
+    let mut gone = habit_memory();
+    gone["op"] = json!("remove");
+    let r: Reflection = serde_json::from_value(json!({ "findings": [gone] })).unwrap();
+    let c = check(&w.config, &ghost, &w.bundle, r).unwrap();
+    assert!(
+        c.dropped[0].why.contains("declares no delete tool"),
+        "a habit's remove too"
+    );
+
+    let parts = w.root.join("parts/maid-harness.json");
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(&parts).unwrap()).unwrap();
+    list["bring_ins"][0]["tenure"] =
+        json!({"kind": "borrowed", "from": "a friend", "since": "2026-10-01"});
+    fs::write(&parts, list.to_string()).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let out = removal::remove(&w.config, &ghost, &s, &[1]).unwrap();
+    assert!(out[0].text.contains("borrowed from a friend"), "{out:?}");
+    assert!(sent(&w).is_empty(), "nothing reached the server");
+    assert!(w.root.join("store/memory/use-tr-not-sed.md").is_file());
+}
+
+#[test]
+fn a_memory_declaring_no_writes_has_no_saves_found() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_insert"]);
+    fs::write(&unit, v.to_string()).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    assert!(save::found(&ghost, &w.bundle).is_empty());
+}
+
+#[test]
+fn dismissing_a_session_forgets_its_saves() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    w.check(json!([]));
+    let s = w.bundle.session.clone();
+    crate::sleep::mark(
+        &w.config,
+        &crate::experience::source::Located {
+            source: "claude-code".into(),
+            session: s.clone(),
+            transcript: "/t.jsonl".into(),
+            subs: vec![],
+        },
+        None,
+        "close",
+    )
+    .unwrap();
+    dismiss(&w.config, std::slice::from_ref(&s)).unwrap();
+    assert!(save::kept(&w.config, &s).unwrap().is_empty());
+}
+
+#[test]
+fn an_edit_of_a_memory_that_was_there_is_shown_and_never_removed() {
+    let mut w = World::new();
+    w.save(
+        "mcp__personal-memory__memory_str_replace",
+        AWK,
+        Some(&untagged()),
+    );
+    w.check(json!([]));
+    let s = w.bundle.session.clone();
+    let saves = save::kept(&w.config, &s).unwrap();
+    assert!(!saves[0].created);
+    assert!(batch(&s, &saves, &[], &[])
+        .contains("a memory that was there before this session: not removed here"));
+    let out = removal::remove(&w.config, &w.ghost, &s, &[1]).unwrap();
+    assert_eq!(out[0].outcome, "failed");
+    assert!(
+        out[0].text.contains("was there before this session"),
+        "{out:?}"
+    );
+    assert!(sent(&w).is_empty());
+    assert!(w.root.join("store/memory/use-tr-not-sed.md").is_file());
+}
+
+#[test]
+fn a_memory_made_then_renamed_is_one_save_at_its_new_path_and_removable() {
+    let mut w = World::new();
+    w.save(
+        "mcp__personal-memory__memory_create",
+        "/memories/old.md",
+        None,
+    );
+    w.bundle.did.push(crate::experience::Did {
+        at: "t:100".into(),
+        tool: "mcp__personal-memory__memory_rename".into(),
+        input: json!({"old_path": "/memories/old.md", "new_path": "/memories/new.md"}).to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    });
+    fs::write(w.root.join("store/memory/new.md"), untagged()).unwrap();
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_create", "memory_rename"]);
+    fs::write(&unit, v.to_string()).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let found = save::found(&ghost, &w.bundle);
+    let got: Vec<(&str, bool)> = found.iter().map(|s| (s.path.as_str(), s.created)).collect();
+    assert_eq!(got, [("/memories/new.md", true)]);
+}
+
+#[test]
+fn save_on_a_finding_that_is_no_removal_is_dropped_with_why() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    let mut add = flag("/memories/imperative.md");
+    add["op"] = json!("add");
+    let mut nature = flag("/memories/imperative.md");
+    nature["kind"] = json!("nature");
+    let (kept, dropped) = w.check(json!([add, nature]));
+    assert!(kept.is_empty());
+    assert_eq!(dropped.len(), 2);
+    assert!(
+        dropped
+            .iter()
+            .all(|d| d.why.starts_with("save is only for a removal")),
+        "{dropped:?}"
+    );
+    let saves = save::kept(&w.config, &w.bundle.session).unwrap();
+    assert!(saves.iter().all(|s| s.removal.is_none()));
+}
+
+#[test]
+fn a_save_whose_path_is_now_a_directory_is_not_removed() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    w.check(json!([]));
+    let f = w.root.join("store/memory/imperative.md");
+    fs::remove_file(&f).unwrap();
+    fs::create_dir(&f).unwrap();
+    fs::write(f.join("inside.md"), "kept").unwrap();
+    let out = removal::remove(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
+    assert!(out[0].text.contains("is not in its store now"), "{out:?}");
+    assert!(sent(&w).is_empty(), "no delete reaches the server");
+    assert!(f.join("inside.md").is_file());
+}
+
+#[test]
+fn the_batchs_example_numbers_are_its_first_decisions() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    let mut fresh = habit_memory();
+    fresh["title"] = json!("Quote paths");
+    fresh["entry"] = json!("Quote every path.");
+    fresh["change"] = json!("quote paths");
+    let (kept, _) = w.check(json!([fresh]));
+    let saves = save::kept(&w.config, &w.bundle.session).unwrap();
+    assert!(batch("s", &saves, &kept, &[]).contains("per item (\"3 yes\")"));
+    let two = [
+        kept[0].clone(),
+        Pending {
+            n: 4,
+            ..kept[0].clone()
+        },
+    ];
+    assert!(batch("s", &saves, &two, &[]).contains("per item (\"3 yes, 4 no\")"));
+}
+
+/// A Did on the personal memory's server.
+fn call(at: &str, tool: &str, input: Value) -> crate::experience::Did {
+    crate::experience::Did {
+        at: at.into(),
+        tool: format!("mcp__personal-memory__{tool}"),
+        input: input.to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    }
+}
+
+fn renames_too(w: &World) -> Ghost {
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_create", "memory_rename"]);
+    fs::write(&unit, v.to_string()).unwrap();
+    crate::testing::ghost_of(&w.root.join("parts"))
+}
+
+#[test]
+fn a_memory_moved_onto_a_path_the_session_made_and_deleted_is_not_made_here() {
+    let mut w = World::new();
+    fs::write(w.root.join("store/memory/a.md"), untagged()).unwrap();
+    w.bundle.did.extend([
+        call("t:100", "memory_create", json!({"path": "/memories/a.md"})),
+        call("t:101", "memory_delete", json!({"path": "/memories/a.md"})),
+        call(
+            "t:102",
+            "memory_rename",
+            json!({"old_path": "/memories/old.md", "new_path": "/memories/a.md"}),
+        ),
+    ]);
+    let found = save::found(&renames_too(&w), &w.bundle);
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].created, "{found:?}");
+}
+
+#[test]
+fn a_sub_sessions_create_cannot_vouch_for_a_path_the_parent_moved_an_older_memory_onto() {
+    let mut w = World::new();
+    fs::write(w.root.join("store/memory/a.md"), untagged()).unwrap();
+    let mut sub = w.bundle.clone();
+    sub.did = vec![call(
+        "s:1",
+        "memory_create",
+        json!({"path": "/memories/a.md"}),
+    )];
+    sub.sub_sessions.clear();
+    w.bundle.did.extend([
+        call(
+            "t:100",
+            "memory_rename",
+            json!({"old_path": "/memories/a.md", "new_path": "/memories/b.md"}),
+        ),
+        call(
+            "t:101",
+            "memory_rename",
+            json!({"old_path": "/memories/old.md", "new_path": "/memories/a.md"}),
+        ),
+    ]);
+    w.bundle.sub_sessions.push(sub);
+    let found = save::found(&renames_too(&w), &w.bundle);
+    let a = found.iter().find(|s| s.path == "/memories/a.md").unwrap();
+    assert!(!a.created, "{found:?}");
+}
+
+#[test]
+fn a_memory_changed_since_the_batch_is_not_removed() {
+    let mut w = World::new();
+    two_saves(&mut w);
+    w.check(json!([]));
+    fs::write(
+        w.root.join("store/memory/imperative.md"),
+        "a later session's text",
+    )
+    .unwrap();
+    let out = removal::remove(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
+    assert!(out[0].text.contains("changed since the batch"), "{out:?}");
+    assert!(sent(&w).is_empty());
+}
+
+/// The person's words, as the packer gives them, at `at`.
+fn person(at: &str, text: &str) -> crate::experience::Entry {
+    crate::experience::Entry {
+        at: at.into(),
+        who: Who::Person,
+        kind: None,
+        text: text.into(),
+        truncated: false,
+    }
+}
+
+const FRIDAY: &str = "---\nname: Deploy day\ndescription: deploys side projects every Friday afternoon\nmetadata:\n  type: user\n---\n\nThe person deploys side projects every Friday afternoon.\n";
+
+#[test]
+fn a_save_is_shown_as_written_and_as_it_is_now_once_edited_since() {
+    let mut w = World::new();
+    w.bundle.said.push(person(
+        "t:50",
+        "remember: I deploy my side projects every Friday afternoon",
+    ));
+    w.bundle.did.push(call(
+        "t:100",
+        "memory_create",
+        json!({"path": "/memories/deploy.md", "file_text": FRIDAY}),
+    ));
+    w.bundle.did.push(call("t:101", "memory_str_replace", json!({"path": "/memories/deploy.md", "old_str": "every Friday afternoon", "new_str": "on Tuesday mornings"})));
+    fs::write(
+        w.root.join("store/memory/deploy.md"),
+        FRIDAY.replace("every Friday afternoon", "on Tuesday mornings"),
+    )
+    .unwrap();
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(found.len(), 1, "one memory, its first call");
+    assert_eq!(
+        found[0].text,
+        "deploys side projects every Friday afternoon"
+    );
+    assert_eq!(
+        found[0].now.as_deref(),
+        Some("deploys side projects on Tuesday mornings")
+    );
+    assert_eq!(
+        found[0].origin,
+        SaveOrigin::Person,
+        "counted on what was written"
+    );
+    assert!(found[0].created);
+    let line = batch("s", &found, &[], &[]);
+    assert!(line.contains("\"deploys side projects every Friday afternoon\" (from your words, after you said \"remember: I deploy my side projects every Friday afternoon\", edited since: now \"deploys side projects on Tuesday mornings\")"), "{line}");
+
+    // Unchanged since: no "now".
+    fs::write(w.root.join("store/memory/deploy.md"), FRIDAY).unwrap();
+    w.bundle.did.pop();
+    assert_eq!(save::found(&w.ghost, &w.bundle)[0].now, None);
+}
+
+#[test]
+fn an_edit_is_shown_by_its_new_text_and_as_now_once_the_body_alone_changed() {
+    let mut w = World::new();
+    fs::write(w.root.join("store/memory/deploy.md"), FRIDAY).unwrap();
+    w.bundle.did.push(call(
+        "t:100",
+        "memory_str_replace",
+        json!({"path": "/memories/deploy.md", "old_str": "x", "new_str": "every Friday afternoon"}),
+    ));
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(
+        (found[0].text.as_str(), found[0].now.as_deref()),
+        ("every Friday afternoon", None)
+    );
+    assert!(!found[0].created);
+    // A file whose description stays but whose body no longer holds it.
+    let same_head =
+        "---\nname: Deploy day\ndescription: every Friday afternoon\n---\n\nTuesdays now.\n";
+    fs::write(w.root.join("store/memory/deploy.md"), same_head).unwrap();
+    *w.bundle.did.last_mut().unwrap() = call(
+        "t:100",
+        "memory_create",
+        json!({"path": "/memories/deploy.md", "file_text": "---\nname: Deploy day\ndescription: every Friday afternoon\n---\n\nFridays.\n"}),
+    );
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(
+        found[0].now.as_deref(),
+        Some("Tuesdays now."),
+        "the body is compared too"
+    );
+}
+
+#[test]
+fn the_shells_own_edit_or_write_on_a_memory_file_is_a_save_never_made_here() {
+    let mut w = World::new();
+    let file = w.root.join("store/memory/deploy.md");
+    fs::write(&file, FRIDAY).unwrap();
+    let shell = |tool: &str, input: Value| crate::experience::Did {
+        at: "t:100".into(),
+        tool: tool.into(),
+        input: input.to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    };
+    w.bundle.did.push(shell(
+        "Edit",
+        json!({"file_path": file, "old_string": "a", "new_string": "every Friday afternoon"}),
+    ));
+    w.bundle.did.push(shell(
+        "Write",
+        json!({"file_path": w.root.join("elsewhere.md"), "content": "not a memory"}),
+    ));
+    w.bundle.did.push(shell(
+        "Edit",
+        json!({"file_path": w.root.join("store/memory/MEMORY.md"), "new_string": "the index"}),
+    ));
+    let found = save::found(&w.ghost, &w.bundle);
+    let got: Vec<(&str, &str, bool)> = found
+        .iter()
+        .map(|s| (s.path.as_str(), s.text.as_str(), s.created))
+        .collect();
+    assert_eq!(
+        got,
+        [("/memories/deploy.md", "every Friday afternoon", false)]
+    );
+    w.bundle.did.truncate(w.bundle.did.len() - 3);
+    w.bundle.did.push(shell(
+        "Write",
+        json!({"file_path": file, "content": FRIDAY}),
+    ));
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(
+        (found[0].text.as_str(), found[0].created),
+        ("deploys side projects every Friday afternoon", false)
+    );
+}
+
+#[test]
+fn a_multi_edit_still_in_the_file_is_not_edited_since() {
+    let mut w = World::new();
+    let file = w.root.join("store/memory/deploy.md");
+    fs::write(&file, FRIDAY).unwrap();
+    w.bundle.did.push(crate::experience::Did {
+        at: "t:100".into(),
+        tool: "MultiEdit".into(),
+        input: json!({"file_path": file, "edits": [
+            {"old_string": "a", "new_string": "Deploy day"},
+            {"old_string": "b", "new_string": "every Friday afternoon"}]})
+        .to_string(),
+        truncated: false,
+        result: None,
+        failed: false,
+    });
+    let found = save::found(&w.ghost, &w.bundle);
+    assert_eq!(found[0].now, None, "{found:?}");
+    fs::write(&file, "---\nname: x\n---\n\nTuesdays.\n").unwrap();
+    assert!(save::found(&w.ghost, &w.bundle)[0].now.is_some());
+}
+
+#[test]
+fn a_save_its_memory_cannot_delete_is_not_offered_for_removal() {
+    let mut w = World::new();
+    w.save(
+        "mcp__personal-memory__memory_create",
+        AWK,
+        Some(&untagged()),
+    );
+    let unit = w.root.join("units/personal-memory.json");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]
+        .as_object_mut()
+        .unwrap()
+        .remove("delete");
+    fs::write(&unit, v.to_string()).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let found = save::found(&ghost, &w.bundle);
+    assert!(found[0].created);
+    let shown = batch("s", &found, &[], &[]);
+    assert!(!shown.contains("Answer \"remove <n>\""), "{shown}");
+    assert!(
+        shown.contains("declares no delete tool: not removed here"),
+        "{shown}"
+    );
+    assert!(save::found(&w.ghost, &w.bundle)[0].kept_because.is_none());
 }

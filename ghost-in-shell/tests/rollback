@@ -323,7 +323,7 @@ core_bare() {
 check "the ghost's binary shows mAId's persona and bring-ins under a bare environment" core_bare
 session_bring_ins() {
   sed -n '/^session bring-ins:/,/^turn bring-ins:/p' "$work/genome" >"$work/session"
-  grep -qx "  personal-memory: .* \[personal, own\]; state: $store" "$work/session" &&
+  grep -qx "  personal-memory: .* \[personal, own\]; state: $store; saves: free, judged at reflection" "$work/session" &&
     grep -q '^  claude-adapter: .*\[personal, own\]$' "$work/session" &&
     ! grep -q 'undeclared: .*personal-memory' "$work/genome"
 }

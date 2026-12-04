@@ -30,7 +30,9 @@
         "permanent": "store",
         "promote": "off"
       },
-      "persona": "personal"
+      "persona": "personal",
+      "writes": ["memory_create", "memory_str_replace", "memory_insert", "memory_rename"],
+      "delete": "memory_delete"
     }
   }
 }

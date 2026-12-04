@@ -127,6 +127,14 @@ pub struct Declaration {
     /// On a memory bring-in only: the persona it remembers for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persona: Option<String>,
+    /// On a memory bring-in only: the tools of its server that change its
+    /// store, which is how a save the agent makes is found.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub writes: Vec<String>,
+    /// On a memory bring-in only: the tool of its server that removes a
+    /// memory, which a save the person removes goes through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete: Option<String>,
     /// Where a change to it is proposed. On a plugin, its standard
     /// `repository` field when the slot names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -369,7 +377,11 @@ fn unflatten(flat: &BTreeMap<String, String>) -> Value {
     for (field, value) in flat {
         let (head, rest) = field.split_once('.').unwrap_or((field, ""));
         match (head, rest) {
-            ("scope" | "job" | "rules" | "package" | "persona" | "repository" | "name", "") => {
+            (
+                "scope" | "job" | "rules" | "package" | "persona" | "repository" | "name"
+                | "delete",
+                "",
+            ) => {
                 obj.insert(head.into(), json!(value));
             }
             ("contract", "") => {
@@ -378,7 +390,7 @@ fn unflatten(flat: &BTreeMap<String, String>) -> Value {
                     value.parse::<u64>().map_or(json!(value), |n| json!(n)),
                 );
             }
-            ("requires" | "record", "") => {
+            ("requires" | "record" | "writes", "") => {
                 obj.insert(head.into(), list(value));
             }
             ("signals", kind) if !kind.is_empty() => {
@@ -502,6 +514,8 @@ mod tests {
             requires: vec!["git".into(), "python".into()],
             record: vec!["specs/*.md#handoff".into(), "docs/*.md#handoff".into()],
             persona: Some("personal".into()),
+            writes: vec!["memory_create".into(), "memory_insert".into()],
+            delete: Some("memory_delete".into()),
             repository: Some("https://example.org/me/kit".into()),
             under_old_name: false,
         }
@@ -513,7 +527,7 @@ mod tests {
         let p = write(
             &dir,
             "SKILL.md",
-            "---\nname: s\ndescription: d\nmetadata:\n  other.key: kept out\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.persona: personal\n  ghost-in-shell.repository: https://example.org/me/kit\n  ghost-in-shell.bind.store: arg:--store\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: memory for the personal persona\n  ghost-in-shell.signals.jobs: recall, save\n  ghost-in-shell.rules: SKILL.md#rules\n  ghost-in-shell.package: pensieve\n  ghost-in-shell.config.store: the persona's store\n  ghost-in-shell.config.token: \"[secret] [optional] a sync token\"\n  ghost-in-shell.state.local: store\n  ghost-in-shell.state.promote: auto\n  ghost-in-shell.requires: git, python\n  ghost-in-shell.record: specs/*.md#handoff, docs/*.md#handoff\n  ghost-in-shell.future: ignored\n---\nbody\n",
+            "---\nname: s\ndescription: d\nmetadata:\n  other.key: kept out\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.persona: personal\n  ghost-in-shell.repository: https://example.org/me/kit\n  ghost-in-shell.bind.store: arg:--store\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: memory for the personal persona\n  ghost-in-shell.signals.jobs: recall, save\n  ghost-in-shell.rules: SKILL.md#rules\n  ghost-in-shell.package: pensieve\n  ghost-in-shell.config.store: the persona's store\n  ghost-in-shell.config.token: \"[secret] [optional] a sync token\"\n  ghost-in-shell.state.local: store\n  ghost-in-shell.state.promote: auto\n  ghost-in-shell.requires: git, python\n  ghost-in-shell.record: specs/*.md#handoff, docs/*.md#handoff\n  ghost-in-shell.writes: memory_create, memory_insert\n  ghost-in-shell.delete: memory_delete\n  ghost-in-shell.future: ignored\n---\nbody\n",
         );
         assert_eq!(declared(read(Standard::Skill, &p)), full());
     }

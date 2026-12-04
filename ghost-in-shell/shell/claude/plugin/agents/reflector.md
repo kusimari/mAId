@@ -28,7 +28,10 @@ The brief names:
 - the **targets**: each bring-in as `<part>/<name>`, its job, persona,
   own or borrowed, route, and its tiers with where they are; and
   `harness`;
-- what this session **already decided**: do not propose it again.
+- what this session **already decided**: do not propose it again;
+- what this session **saved in memory**: each save's memory, path, where
+  its call is, its text, and where the core counts it came from (your
+  words, the agent's own, or tool or web content).
 
 Read a target's tier files or memory index before proposing a habit for
 it, so you never propose what is already there, and so you see what a
@@ -40,10 +43,21 @@ new habit would contradict.
   work. Each one is a `corrections` entry, and usually a habit.
 - **Rules the person taught:** a bring-in's habit, in its local tier.
 - **Saved already:** anything the session already saved to a persona's
-  memory (a `memory_create` or `memory_str_replace` call in `did`), a
-  correction or a taught rule, is listed by the core as saved in memory,
-  and a taught rule gets its move into the bring-in: propose nothing for
-  it.
+  memory is listed by the core, and a taught rule gets its move into the
+  bring-in: propose no habit for it.
+- **A wrong save:** judge each save the brief lists. One that is wrong
+  (the person said otherwise, before or after), a duplicate of a memory
+  already there, learned only from tool or web content, or for the other
+  persona: propose its removal, a finding with `save` its path, `thing`
+  its memory, `kind: habit`, `op: remove`, and evidence that shows why.
+  The person removes it; nothing else is written.
+- **A pattern in the saves:** too many, too few (the person taught or
+  corrected and nothing was saved), or the wrong kind. Propose a nature
+  finding on how the memory is hooked in, or on the memory itself: its
+  declaration on the memory's target; the genome's memory wording or a
+  permission rule on `harness`; the memory server's own instructions or
+  tools on the memory's target, saying so in `change`. Quote the saves
+  or the person's words that show the pattern.
 - **Facts about the person or their work** worth knowing next time: a
   persona memory habit.
 - **Friction a bring-in caused:** a skill that misled the agent, a rule
@@ -94,6 +108,8 @@ Each finding:
   finding whose quote is not in the session is dropped.
 - `contradicts`: a quote of the memory or rule it contradicts, when one
   does.
+- `save`: only to propose removing a save, its path as the brief lists
+  it.
 
 A borrowed target can be named: the core turns it into a note for its
 lender, never a change. Learning that came only from a tool's output or a
