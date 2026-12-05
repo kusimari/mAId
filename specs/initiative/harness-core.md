@@ -172,7 +172,7 @@ from what happened.
 | **tenure** | own, or borrowed (from whom, since when), so a borrowed bring-in is used, never changed, and given back cleanly | genome, adaptation |
 | **package** | the implementation a bring-in runs (the memory server), named by the bring-in and configured by the part, so two parts share one without depending on each other | genome |
 | **store** | a git checkout the person owns, pointed at by a memory bring-in's config, so habits travel when the person syncs it | habits |
-| **state tiers** | a bring-in's local and permanent memory, each a config key, with a promotion rule (auto, propose, off); a bring-in may instead keep what it learns in the persona's memory | habits |
+| **memory's store** | the config key a memory bring-in declares as its permanent tier, where its habits live; a bring-in keeps what it learns in its persona's memory | habits |
 | **harness map** | the union of every part's declarations, derived on every call and never stored, so the ghost has a model of itself and a part that installs later needs no regeneration | genome, adaptation |
 | **environment** | the map as resolved where the session runs (bound, reachable, ready), derived and never authored | genome |
 | **delivery record** | what was sent per session id, so a hook and an on-demand call never send the same thing twice, and so the core knows when to send again | expression |
@@ -181,7 +181,7 @@ from what happened.
 | **session source** | where a session is read from: a shell's transcript, a framework's store, or traces | experience |
 | **reflector** | a separate agent that reads the experience with the harness map and proposes findings, so the session never judges itself | adaptation |
 | **finding** | one proposed change: the thing in the map, its kind, its evidence, the change; the guards check it | adaptation |
-| **route** | how a finding is applied, from the map: write, local tier, backlog, worktree to PR, report only | adaptation |
+| **route** | how a finding is applied, from the map: a habit is written to its memory; nature on an own bring-in with a repository is a backlog item, or with a concrete edit a worktree to a PR; anything else (borrowed, no repository) is a note | adaptation |
 | **ledger** | counts across sessions (corrections, refusals, findings by thing, accepted or not), so improvement is measured | adaptation |
 
 ### The five entry points
@@ -264,10 +264,10 @@ shell that does not know it ignores it.
 | `record` | optional, on a turn bring-in: where the work keeps its own record (`<file glob>#<heading slug>`; kdevkit points at a feature spec's Handoff) | expression |
 | `package` | the implementation it runs, if any | install, environment |
 | `config` | every key it needs per environment or part, secrets marked, every state location included; each key's `bind` says how it is read from the shell's registration of the unit (`arg:<flag>`, `command`, `env:<NAME>`, `value:`, `path:<template>`) | bound from the registration |
-| `state` | none, or which config keys hold its local and permanent tiers and the promotion rule; a bring-in that keeps what it learns in persona memory declares none and says so in its `job` | genome, selector, adaptation |
+| `state` | none, or on a memory bring-in the config key of its store (`permanent`); a bring-in that keeps what it learns in persona memory declares none and says so in its `job` | genome, selector, adaptation |
 | `requires` | what must be present for it to be ready | environment |
 | `persona` | on a memory bring-in only: the persona it remembers for; a part's persona is the one its memory declares | genome, route |
-| `index` | optional, on a memory bring-in: the config key whose value is its index file (one line per memory: title and hook), read for candidates; without it the memory gets none | expression |
+| `index` | optional, on a memory bring-in: a config key `index`, its index file relative to the store (one line per memory: title and hook), read for candidates; without it the memory gets none, is ready and is written to, but its saves are not found, since its server serves the index's dir | expression |
 | `repository` | where a change to it is proposed; on a plugin, its standard `repository` field; the plugin's content-hash version stands as its revision, and a proposal carries it with the install date | adaptation |
 | `name` | a plugin's own bring-in name, where the plugin's name is not it (the adapter: `claude-adapter`) | genome |
 | `contract` | the contract version the declaration follows; an unknown one is refused, and named | everything |
@@ -476,35 +476,40 @@ plain/                     the plain installer: validate, stage, profile, instal
                            record, uninstall, status; uses nothing of the ghost
 ghost-in-shell/
   ghost/                   what forms the ghost; no shell knowledge
-    ghost.rs               Ghost::from(installed): every unit the shell has, fused
-    installed.rs           Installed, Unit: what the shell has installed, where, enabled
+    ghost.rs               Ghost::from(installed): every unit the shell has, fused; BringIn
+    installed.rs           Installed (read once per call -> Listing), Unit
     contract.rs            a unit's Declaration, from its standard's slot
     parts.rs               each repo's persona and bring-ins, own or borrowed by declaration
     binding.rs             a config key's value, from how the shell registered the unit
-    environment.rs         ready, not ready (why), undeclared; memory's store and index
+    markdown.rs            a heading's section, a file's title, a section's blocks
+    memory.rs              a memory bring-in: its store, its optional index and their files
+    environment.rs         ready, not ready (why), undeclared
     config.rs              where the ghost's own state lives
-    old_name.rs            the old `my-harness` names, read for one release
     time.rs                dates
+    testing.rs             fixture units for other crates' tests (feature `testing`)
   infusion/                the five entry points; depends on ghost; knows no shell
-    call.rs                the one call every carrier makes (where, prompt, close)
+    call.rs                the one call every carrier makes, and the Infusion it answers through
     genome.rs              the startup picture
-    expression.rs          the prefix, with expression/: prefix, essentials,
-                           candidate, reinforcement, drift, fit, select (recall),
+    expression.rs          the prefix, with expression/: prefix, essentials (with the
+                           short form), drift, candidate, fit, select (recall),
                            record (the work's own), here (location), delivery
     experience.rs          the packed session, with experience/source.rs: the
-                           session-source trait a shell implements
+                           session source a shell hands in
     sleep.rs               marks
     files.rs               owner-only whole-file writes
-    adaptation.rs          guards, batch, decide, with adaptation/: moves,
-                           ledger, memory (writes a habit through the server)
+    adaptation.rs          the entry: brief, batch, decisions, with adaptation/: finding
+                           (guards), route, batch (pending, answers), apply, save,
+                           save_origin, removal, moves, memory (writes through its
+                           server), ledger
   shell/claude/            Claude Code's adapter: builds the `ghost-claude` binary
     main.rs                the CLI every carrier calls; Claude's hook output
-    hook.rs                Claude's hook input → the neutral call
+    hook.rs                Claude's hook input -> the neutral call
     installed.rs           Claude Code's installs, from its own records, cached
-    transcript.rs          Claude's transcript as a session source
+    transcript.rs          Claude's transcript as the session source; its tool names
+                           normalised (MCP server, file writes)
     package.rs, install.rs, reuse.rs, plugins.rs, switch.rs, status.rs,
     uninstall.rs, rollback.rs, validate.rs   the ghost's install, on/off, status
-    mcp.rs                 the on-demand carrier
+    mcp.rs                 the on-demand carrier, through the MCP SDK
     plugin/                .claude-plugin/plugin.json (the adapter), hooks/hooks.json,
                            .mcp.json, skills/reflect, agents/reflector
   tests/                   every test that spans crates or runs Claude Code;
@@ -520,7 +525,8 @@ ghost-in-shell/
 | `ghost/src/ghost.rs` | `Ghost`: fusion, `Ghost::from(&dyn Installed)` | "What forms the ghost" (fusion) |
 | `ghost/src/environment.rs` | the environment: ready, not ready, undeclared | "What forms the ghost" (environment) |
 | `ghost/src/config.rs` | where the ghost keeps its own state | this section |
-| `infusion/src/call.rs` | the call, and the `Shell` the ghost is in | Concept, "The five entry points" |
+| `infusion/src/call.rs` | the call, and the `Infusion` every entry point answers through | Concept, "The five entry points" |
+| `ghost/src/memory.rs` | a memory bring-in: its store, index and files | "The bring-in contract" (state, index) |
 | `infusion/src/{genome,expression,experience,sleep,adaptation}.rs` | the five entry points | Concept, "The five entry points" |
 | `shell/claude/src/installed.rs` | Claude Code's installs, from its own records, cached | On Claude Code; this section's decisions |
 | `plain/src/record.rs` | plain's `InstallRecord` (any package's, the ghost's too) | "Installing and wiring" |
@@ -630,7 +636,8 @@ extension points calls which entry point, and how the ghost is wired in.
 ```
 
 On demand, `ghost-claude mcp` serves resource `ghost-in-shell://genome`, prompt
-`genome` and tool `expression`; the reflect skill and the CLI reach sleep,
+`genome` and tool `expression`, through the MCP SDK (`rmcp`); a client
+initializes first; the reflect skill and the CLI reach sleep,
 experience and adaptation.
 
 **Start (genome).** *Decision:* no always-loaded rules file; SessionStart
@@ -654,6 +661,11 @@ may bear on the work, whatever the agent loaded earlier.
   memories, 2 near fits); the short form at most 1,500 bytes; the genome
   tested under 8,000 bytes and expression under 9,000; a hook always
   exits 0, so it never blocks a prompt.
+- *Cost (design note):* the 200 KB measure parses the session's whole
+  transcript through the session source on every prompt, the costliest
+  step of the per-prompt hook. A cheaper reading (bytes since the last
+  mark, less the shell's own line types) needs no design change and is
+  not built.
 
 **Close (sleep, experience, adaptation).**
 
@@ -751,7 +763,7 @@ may bear on the work, whatever the agent loaded earlier.
 | 16 | drift-measure | from the final Macro run: drift is measured on the conversation, not Claude Code's own bookkeeping entries, so the short form does not go again on nearly every prompt; `ghost install --dry-run` | 15 | merged |
 | 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | dropped: superseded by 18; branch kept for reference |
 | 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | merged |
-| 19 | simplify | the core brought to what the design needs (the conformance review's steps 1-10), every feature kept; comments only for decisions; an idiomatic pass; well-maintained libraries for MCP, markdown, dates and atomic writes | 18 | running |
+| 19 | simplify | the core brought to what the design needs (the conformance review's steps 1-10), every feature kept; comments only for decisions; an idiomatic pass; well-maintained libraries for MCP, markdown, dates and atomic writes | 18 | merged |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
