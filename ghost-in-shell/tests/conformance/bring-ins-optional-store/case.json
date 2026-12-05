@@ -1,5 +1,5 @@
 {
-  "about": "a state location of an optional key that is not there yet is an empty tier and leaves the bring-in ready; a non-optional one is still not ready",
+  "about": "a store at an optional key that is not there yet is empty and leaves the bring-in ready; a non-optional one is still not ready",
   "expect": {
     "exit": 0,
     "entries": [],

@@ -1,10 +1,5 @@
-//! infusion — the five entry points, one file each: `genome`,
-//! `expression`, `experience`, `sleep`, `adaptation`. Each answers the
-//! same way for any carrier (a hook, a framework adapter, an MCP tool or
-//! resource, a skill or a CLI), and nothing here knows a shell: a shell
-//! hands in the call and its session sources (`call`). What forms the
-//! ghost is `ghost`. See the initiative spec `harness-core`, "The five
-//! entry points".
+//! infusion: the five entry points, one file each, answering the same way
+//! for any carrier. See the initiative spec `harness-core`, "The five entry points".
 //!
 //!   call         the call every entry point takes, and the items it answers with
 //!   genome       who the session is, at its start
@@ -23,7 +18,7 @@ pub mod genome;
 pub mod sleep;
 
 pub use adaptation::adaptation;
-pub use call::{Call, Carrier, Close, Infusion, Item, Shell, Slice, Where};
+pub use call::{Call, Carrier, Close, Infusion, Item, Slice, Where};
 pub use experience::experience;
 pub use expression::expression;
 pub use genome::genome;
@@ -32,55 +27,47 @@ pub use sleep::sleep;
 /// What the modules' own tests share.
 #[cfg(test)]
 pub(crate) mod testing {
-    use crate::call::{Call, Carrier, Infusion, Shell, Where};
-    use crate::experience::source::{Located, SessionSource, Sources};
+    use crate::call::{Call, Carrier, Infusion, Where};
+    use crate::experience::source::{Located, SessionSource};
     use crate::experience::{Bundle, Entry, Who};
     use anyhow::{bail, Result};
     use ghost::config::Config;
     use ghost::environment::Host;
-    use ghost::parts::Part;
+    use ghost::testing::Fixture;
     use ghost::Ghost;
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
-    /// A shell whose ghost is the parts written as JSON in a dir, one
-    /// `<part>.json` each, so a test says the parts outright.
-    pub struct Parts(pub PathBuf);
-
-    impl Shell for Parts {
-        fn ghost(&self, _: Option<&Path>) -> Result<Ghost> {
-            Ok(ghost_of(&self.0))
-        }
+    /// The ghost of the fixture units under `dir`.
+    pub fn ghost_of(dir: &Path) -> Ghost {
+        Ghost::from(&Fixture::new(dir), None).unwrap()
     }
 
-    /// The ghost of the parts written in `dir`.
-    pub fn ghost_of(dir: &Path) -> Ghost {
-        let mut files: Vec<PathBuf> = fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .collect();
-        files.sort();
-        let parts: Vec<Part> = files
-            .iter()
-            .filter_map(|p| serde_json::from_str(&fs::read_to_string(p).ok()?).ok())
-            .filter_map(|v| Part::from_json(&v).ok())
-            .collect();
-        Ghost::of(&parts)
+    /// A memory declaration for `persona`, its store bound as `store`.
+    pub fn memory(persona: &str, store: &str) -> serde_json::Value {
+        ghost::testing::bound(
+            serde_json::json!({"contract": 1, "scope": "session", "job": format!("{persona} memory"),
+                "persona": persona, "config": {"store": {"about": "the store"}},
+                "state": {"permanent": "store"}}),
+            serde_json::json!({ "store": store }),
+        )
     }
 
     /// A shell with no session source: what a test that reads no session
     /// hands in. Reading one says so rather than reaching for a file.
-    pub struct NoSources;
+    pub struct NoSource;
 
-    impl Sources for NoSources {
-        fn named(&self, name: Option<&str>) -> Result<Box<dyn SessionSource>> {
-            bail!(
-                "no session source for {} here",
-                name.unwrap_or("this shell")
-            )
+    impl SessionSource for NoSource {
+        fn name(&self) -> &'static str {
+            "none"
+        }
+
+        fn locate(&self, _: Option<&str>, _: &Where) -> Result<Located> {
+            bail!("no session source here")
+        }
+
+        fn pack(&self, _: &Located) -> Result<Bundle> {
+            bail!("no session source here")
         }
     }
 
@@ -88,12 +75,6 @@ pub(crate) mod testing {
     /// `said ` is something said, any other is the shell's own and packs as
     /// nothing, as a shell's bookkeeping does.
     pub struct SaidLines;
-
-    impl Sources for SaidLines {
-        fn named(&self, _: Option<&str>) -> Result<Box<dyn SessionSource>> {
-            Ok(Box::new(SaidLines))
-        }
-    }
 
     impl SessionSource for SaidLines {
         fn name(&self) -> &'static str {
@@ -131,22 +112,20 @@ pub(crate) mod testing {
         }
     }
 
-    /// A context whose ghost is the parts in `<dir>/parts`, its state in
-    /// `<dir>/state`, reading no session.
+    /// A context whose ghost is the fixture units under `dir`, its state
+    /// in `<dir>/state`, reading no session.
     pub fn ctx(dir: &Path) -> Infusion {
         Infusion {
             config: Config {
                 state: dir.join("state"),
                 candidates: true,
-                old_names: vec![],
             },
             host: Host::default(),
-            sources: Box::new(NoSources),
-            shell: Box::new(Parts(dir.join("parts"))),
+            source: Box::new(NoSource),
+            installed: Box::new(Fixture::new(dir)),
         }
     }
 
-    /// A call for `session` on `carrier`.
     pub fn call(session: Option<&str>, carrier: Carrier, reset: bool) -> Call {
         Call {
             session: session.map(str::to_string),

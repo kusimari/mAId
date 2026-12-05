@@ -1,8 +1,6 @@
 //! The ledger: what each reflection saw and what the person decided, one
-//! JSON line each in `<state>/ledger.jsonl`, so the ghost can tell
-//! whether it is getting better: the same corrections no longer repeated,
-//! fewer refusals, fewer bring-in changes needed, and per memory, how many
-//! of the session's saves were kept and how many removed.
+//! JSON line each in `<state>/ledger.jsonl`, so the ghost can tell whether
+//! it is getting better.
 
 use crate::adaptation::{Correction, Outcome, Save};
 use crate::experience::{Bundle, Struggle};
@@ -29,7 +27,6 @@ pub enum Record {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         saves: Vec<String>,
     },
-    /// A save the person removed.
     Removed {
         at: String,
         session: String,
@@ -38,7 +35,6 @@ pub enum Record {
     },
     /// A session the person left out without reflecting on it.
     Dismissed { at: String, session: String },
-    /// One decided item.
     Decided {
         at: String,
         session: String,
@@ -115,7 +111,6 @@ pub fn seen(
     )
 }
 
-/// Record a save the person removed.
 pub fn removed(config: &Config, session: &str, memory: &str, path: &str) -> Result<()> {
     append(
         config,
@@ -128,8 +123,6 @@ pub fn removed(config: &Config, session: &str, memory: &str, path: &str) -> Resu
     )
 }
 
-/// One record per decided item: its outcome, the change it named, and
-/// what a move into a bring-in's text moved.
 pub fn decided(
     config: &Config,
     session: &str,
@@ -163,7 +156,6 @@ pub fn moved(config: &Config) -> Result<std::collections::BTreeSet<String>> {
         .collect())
 }
 
-/// Record that the person left a session out.
 pub fn dismissed(config: &Config, session: &str) -> Result<()> {
     append(
         config,
@@ -364,7 +356,6 @@ mod tests {
         Config {
             state: dir.join("state"),
             candidates: true,
-            old_names: vec![],
         }
     }
 

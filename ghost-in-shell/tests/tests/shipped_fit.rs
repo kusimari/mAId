@@ -44,11 +44,10 @@ fn setup() -> (TempDir, Infusion) {
         config: Config {
             state: dir.path().join("state"),
             candidates: true,
-            old_names: vec![],
         },
         host: Host::default(),
-        sources: Box::new(Transcripts { projects: None }),
-        shell: Box::new(Claude {
+        source: Box::new(Transcripts { projects: None }),
+        installed: Box::new(Claude {
             config: Some(ConfigDir::new(&claude.home, None)),
             cache: None,
             vars: Some([("MAID_CONFIG".to_string(), conf.display().to_string())].into()),

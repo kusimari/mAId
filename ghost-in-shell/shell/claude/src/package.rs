@@ -1,11 +1,6 @@
-//! The ghost's package: its own plugin, staged from `plugin/` into a
-//! prefix with the executable beside it. Every `@ghost-claude@` in the
-//! plugin (the hooks, the MCP config, the reflect skill) names
-//! `<prefix>/bin/ghost-claude`, so a generation's plugin always runs that
-//! generation's binary; the version is the hash of the content, by plain's
-//! rule: under nix, where the prefix is a store path, it moves with the
-//! binary; in a profile dir, only with the plugin's content. See the
-//! initiative spec `harness-core`, "Building the packages (D3)".
+//! The ghost's package: its plugin staged from `plugin/` into a prefix with the
+//! executable beside it, so a generation's plugin always runs that generation's
+//! binary. See the initiative spec `harness-core`, "Building the packages (D3)".
 
 use anyhow::{bail, Context, Result};
 use plain::stage::{self, write_json};
@@ -14,15 +9,11 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-/// The marketplace the ghost's plugin is installed from.
 pub const MARKETPLACE: &str = "ghost-in-shell";
-/// The plugin's name, and its id in Claude Code.
 pub const PLUGIN: &str = "ghost";
 pub const PLUGIN_ID: &str = "ghost@ghost-in-shell";
-/// Where the marketplace and the plugin are under a prefix.
 pub const MARKETPLACE_DIR: &str = "share/ghost/marketplace";
 pub const PLUGIN_DIR: &str = "share/ghost/marketplace/plugins/ghost";
-/// The executable under a prefix.
 pub const EXE: &str = "bin/ghost-claude";
 /// What the plugin names the executable as, until it is staged.
 pub const PLACEHOLDER: &str = "@ghost-claude@";
@@ -30,9 +21,8 @@ pub const PLACEHOLDER: &str = "@ghost-claude@";
 /// The files that name the executable.
 const NAMING: &[&str] = &["hooks/hooks.json", ".mcp.json", "skills/reflect/SKILL.md"];
 
-/// Stage the ghost's package from `plugin` (the authored dir) into `out`,
-/// which must not exist, for installing at `prefix`: `exe` copied to
-/// `bin/ghost-claude`, the plugin and its marketplace. Returns the version.
+/// Returns the version: the hash of the staged content, by plain's rule. Under
+/// nix the prefix is a store path, so the version moves with the binary.
 pub fn stage(plugin: &Path, exe: &Path, out: &Path, prefix: &Path) -> Result<String> {
     if out.exists() {
         bail!("{} is there already; stage into a new dir", out.display());
@@ -76,7 +66,6 @@ pub fn stage(plugin: &Path, exe: &Path, out: &Path, prefix: &Path) -> Result<Str
     Ok(version)
 }
 
-/// A file under `dir` that still holds the placeholder.
 fn left_unfilled(dir: &Path) -> Result<Option<PathBuf>> {
     for e in fs::read_dir(dir)? {
         let p = e?.path();
@@ -91,7 +80,6 @@ fn left_unfilled(dir: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// Stage and install the ghost's package into `prefix`.
 pub fn install(plugin: &Path, exe: &Path, prefix: &Path) -> Result<String> {
     let name = prefix.file_name().unwrap_or_default().to_string_lossy();
     let staged = prefix.with_file_name(format!(".{name}.staged"));
@@ -104,7 +92,6 @@ pub fn install(plugin: &Path, exe: &Path, prefix: &Path) -> Result<String> {
     Ok(version)
 }
 
-/// The version the plugin has in an installed prefix.
 pub fn version_in(prefix: &Path) -> Option<String> {
     let at = prefix.join(PLUGIN_DIR).join(".claude-plugin/plugin.json");
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(at).ok()?).ok()?;
@@ -142,7 +129,7 @@ mod tests {
         assert_eq!(manifest["version"], v);
         assert_eq!(
             manifest["extensions"]["ghost-in-shell"]["name"],
-            "claude-adapter"
+            crate::installed::ADAPTER
         );
         assert_eq!(fs::read_to_string(out.join(EXE)).unwrap(), "binary");
         assert!(out

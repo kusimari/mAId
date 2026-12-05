@@ -1,9 +1,7 @@
-//! The ghost's uninstall: its plugin, and its marketplace while that
-//! points at its profile, whether or not a record names them (an install
-//! that stopped partway placed them first); then its profile, the
-//! adapter's cache of Claude Code's records, and the record.
-//! Plain is left whole. See the initiative spec `harness-core`, "Plain,
-//! then the ghost".
+//! The ghost's uninstall, plain left whole: its plugin and marketplace go
+//! whether or not a record names them, since an install that stopped partway
+//! placed them first. See the initiative spec `harness-core`, "Plain, then
+//! the ghost".
 
 use crate::install::Setup;
 use crate::package::{MARKETPLACE, MARKETPLACE_DIR, PLUGIN_ID};
@@ -12,7 +10,6 @@ use plain::record::{self, What};
 use plain::shared::Agent;
 use std::fs;
 
-/// `ghost-claude uninstall`.
 pub fn uninstall(s: &Setup) -> Result<u8> {
     let placed = record::placed(&s.record(), Agent::Claude)?;
     let has = |kind: What, name: &str| placed.iter().any(|i| i.kind == kind && i.name == name);
@@ -57,9 +54,8 @@ pub fn uninstall(s: &Setup) -> Result<u8> {
     Ok(0)
 }
 
-/// The project and local settings at `here`'s project that still name the
-/// ghost: Claude Code leaves them when the plugin goes, and they are the
-/// person's to remove.
+/// Claude Code leaves project and local settings naming the plugin when it
+/// goes, and they are the person's to remove.
 pub fn left_switched(here: &std::path::Path) -> Vec<String> {
     let root = crate::switch::project_root(here);
     [".claude/settings.json", ".claude/settings.local.json"]

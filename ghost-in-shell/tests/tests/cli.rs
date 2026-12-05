@@ -27,7 +27,7 @@ fn plugin(home: &Path, name: &str, repo: &str, persona: &str, notes: bool) -> st
     }
     let decl = json!({"contract": 1, "scope": "session", "job": format!("memory for {persona}"),
         "persona": persona,
-        "config": {"store": {"about": "the store", "bind": "arg:--store"}}, "state": {"permanent": "store", "promote": "off"}});
+        "config": {"store": {"about": "the store", "bind": "arg:--store"}}, "state": {"permanent": "store"}});
     let server = at.join(format!("servers/{persona}-memory/server.json"));
     fs::create_dir_all(server.parent().unwrap()).unwrap();
     fs::write(
@@ -152,7 +152,8 @@ fn the_unfilled_entry_points_succeed_with_nothing() {
 fn map_and_environment_print_their_views() {
     let home = setup();
     let map: Value = serde_json::from_str(&text(home.path(), &["ghost"])).unwrap();
-    assert_eq!(map["bring_ins"][0]["route"], "worktree");
+    assert_eq!(map["bring_ins"][0]["tenure"]["kind"], "own");
+    assert!(map["bring_ins"][0]["source"]["repository"].is_string());
     assert_eq!(map["bring_ins"][0]["declared"]["is"], "declared");
     let env = text(home.path(), &["environment"]);
     assert!(env.contains("ready       notes (mAId)"), "{env}");

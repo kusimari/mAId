@@ -1,37 +1,29 @@
-//! Claude Code's own input, turned into the call `infusion` takes. The
-//! field names here are Claude's (its hook payloads, and the same JSON a
-//! person passes the binary), and this file is the only place that knows
-//! them: everything behind it reads a call, not a shell.
+//! Claude Code's own input, turned into the call `infusion` takes. This file is
+//! the only place that knows Claude's field names: everything behind it reads a
+//! call, not a shell.
 
 use anyhow::{bail, Result};
 use infusion::call::{sub_session, Close, Where};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::path::PathBuf;
 
-/// What a carrier's own JSON says about a call.
 #[derive(Debug, Default, PartialEq)]
 pub struct Input {
     pub session: Option<String>,
     pub at: Where,
     pub prompt: Option<String>,
     pub close: Option<Close>,
-    /// The person's own input, passed through: the reflector's findings
-    /// and the person's decisions.
+    /// The input whole, for the entry point to read its own keys from:
+    /// the reflector's findings and the person's decisions.
     pub own: Value,
 }
 
-/// The keys that are the person's own, not this shell's: exactly what
-/// `infusion::adaptation` reads of a call's input. A key it learns to read
-/// has to be added here too, or it never reaches it.
-const OWN: [&str; 5] = ["decide", "remove", "dismiss", "findings", "corrections"];
+/// A value of another type than a string is refused rather than dropped,
+/// since dropping it would answer for a call the carrier did not make.
+const WHERE: [&str; 2] = ["transcript_path", "cwd"];
 
-/// The keys that say where the session is. A value of another type than a
-/// string is refused rather than dropped, since dropping it would answer
-/// for a call the carrier did not make.
-const WHERE: [&str; 3] = ["source", "transcript_path", "cwd"];
-
-/// Read Claude's JSON. What it does not say is left unset; what it says in
-/// a shape this shell cannot take is an error.
+/// What Claude's JSON does not say is left unset; what it says in a shape
+/// this shell cannot take is an error.
 pub fn read(input: &Value) -> Result<Input> {
     let text = |k: &str| input.get(k).and_then(Value::as_str);
     let path = |k: &str| text(k).map(PathBuf::from);
@@ -40,15 +32,9 @@ pub fn read(input: &Value) -> Result<Input> {
             bail!("{k} must be a string (got {})", input[k]);
         }
     }
-    let own: Map<String, Value> = OWN
-        .iter()
-        .filter(|k| !input[**k].is_null())
-        .map(|k| (k.to_string(), input[*k].clone()))
-        .collect();
     Ok(Input {
         session: session(input),
         at: Where {
-            source: text("source").map(str::to_string),
             transcript: path("transcript_path"),
             cwd: path("cwd"),
         },
@@ -60,15 +46,11 @@ pub fn read(input: &Value) -> Result<Input> {
             (_, Some(r)) => Some(Close::Named(r.to_string())),
             (_, None) => None,
         },
-        own: match own.is_empty() {
-            true => Value::Null,
-            false => Value::Object(own),
-        },
+        own: input.clone(),
     })
 }
 
-/// The session Claude's input names: its `session_id`, and with an
-/// `agent_id` that sub-session's own id.
+/// With an `agent_id`, the sub-session's own id.
 fn session(input: &Value) -> Option<String> {
     let session = input.get("session_id")?.as_str()?;
     match input.get("agent_id").and_then(Value::as_str) {
@@ -106,11 +88,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(start.at.cwd.as_deref(), Some(Path::new("/work")));
-        assert_eq!(
-            start.at.source.as_deref(),
-            Some("startup"),
-            "a source the shell names is passed on; the sources say what they serve"
-        );
         assert_eq!((start.prompt, start.close), (None, None));
         let turn = read(&json!({"session_id": "s", "prompt": "deploy", "cwd": "/work"})).unwrap();
         assert_eq!(turn.prompt.as_deref(), Some("deploy"));
@@ -124,15 +101,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_persons_own_keys_are_passed_through() {
-        let got = read(&json!({"session_id": "s", "cwd": "/w", "decide": "ok",
-            "remove": [2], "findings": [], "nonsense": 1}))
-        .unwrap();
-        assert_eq!(
-            got.own,
-            json!({"decide": "ok", "remove": [2], "findings": []})
-        );
-        assert_eq!(read(&json!({"cwd": "/w"})).unwrap().own, Value::Null);
+    fn the_input_is_passed_through_whole_for_the_entry_point_to_read() {
+        let input = json!({"session_id": "s", "cwd": "/w", "decide": "ok", "remove": [2]});
+        assert_eq!(read(&input).unwrap().own, input);
     }
 
     /// A location of another type is refused, so a call that named one

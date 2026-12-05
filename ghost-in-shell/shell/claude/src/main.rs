@@ -1,9 +1,6 @@
-//! ghost-claude — the ghost in Claude Code, at a command line: the five
-//! entry points for a hook, the plugin or a person at a shell, and the
-//! ghost's own install (validate, install, uninstall, on, off, status,
-//! rollback). The CLI is this shell's own surface, so the enums clap reads
-//! live here and map to infusion's own; what each entry point answers is
-//! `infusion`, and each install verb is its own module.
+//! ghost-claude: the ghost in Claude Code at a command line, its five entry points
+//! and its own install verbs. The CLI is this shell's own surface, so the enums
+//! clap reads live here and map to infusion's own.
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -21,8 +18,7 @@ use shell_claude::{hook, mcp};
 use std::io::Read;
 use std::process::ExitCode;
 
-/// How a carrier keeps what it is given, as the CLI names it. The help
-/// each value gets is the person's, so it is written here.
+/// The help each value gets is the person's, so it is written here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum CarrierArg {
     /// Kept in the session's history: send only what changed.
@@ -43,7 +39,6 @@ impl From<CarrierArg> for Carrier {
     }
 }
 
-/// How much of the genome a session is given, as the CLI names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 enum SliceArg {
     /// All of it.
@@ -217,38 +212,16 @@ fn fail(hook: bool) -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    if let Some(rc) = install_verb(&cli.cmd)? {
-        return match rc {
-            0 => Ok(()),
-            n => Err(anyhow::anyhow!(
-                "finished, with {n} step(s) left alone; see above"
-            )),
-        };
-    }
-    let config = Config::from_env()?;
-    // Where this shell keeps its own things, read the same way for every
-    // command, so a config dir it cannot take fails them all alike.
-    let dir = ConfigDir::from_env()?;
-    let installed = Claude {
-        config: dir.clone(),
-        cache: Some(config.shells().join("claude")),
-        vars: None,
-    };
-    let ctx = Infusion {
-        config,
-        host: Host::from_env(),
-        sources: Box::new(Transcripts {
-            projects: dir.map(|d| d.projects()),
-        }),
-        shell: Box::new(installed),
-    };
-    type Entry = fn(&Infusion, &Call) -> Result<Vec<Item>>;
-    let (entry, a): (Entry, &CallArgs) = match &cli.cmd {
-        Cmd::Genome(a) => (infusion::genome, a),
-        Cmd::Expression(a) => (infusion::expression, a),
-        Cmd::Experience(a) => (infusion::experience, a),
-        Cmd::Sleep(a) => (infusion::sleep, a),
-        Cmd::Adaptation(a) => (infusion::adaptation, a),
+    use shell_claude::{install, rollback, status, switch, uninstall};
+    // Only the verbs that read a project ask where they run: a hook must
+    // still answer when its working dir is gone.
+    let here = || std::env::current_dir().context("cannot read the working dir");
+    let rc = match &cli.cmd {
+        Cmd::Genome(a) => return answer(infusion::genome, a),
+        Cmd::Expression(a) => return answer(infusion::expression, a),
+        Cmd::Experience(a) => return answer(infusion::experience, a),
+        Cmd::Sleep(a) => return answer(infusion::sleep, a),
+        Cmd::Adaptation(a) => return answer(infusion::adaptation, a),
         Cmd::Mcp { session_env } => {
             let session = mcp::Session {
                 id: session_env
@@ -257,80 +230,18 @@ fn run(cli: Cli) -> Result<()> {
                     .filter(|v| !v.is_empty()),
                 cwd: std::env::current_dir().ok(),
             };
-            let stdin = std::io::stdin().lock();
-            return Ok(mcp::serve(&ctx, &session, stdin, std::io::stdout().lock())?);
+            return mcp::serve(mcp::Server {
+                ctx: infused()?,
+                session,
+            });
         }
-        Cmd::Ledger { json } => {
-            let records = ledger::read(&ctx.config)?;
-            let rows = ledger::summary(&records);
-            let dismissed = ledger::dismissed_count(&records);
-            match json {
-                true => println!(
-                    "{}",
-                    serde_json::to_string_pretty(
-                        &serde_json::json!({"things": rows, "dismissed": dismissed})
-                    )?
-                ),
-                false => print!("{}", ledger::render(&rows, dismissed)),
-            }
-            return Ok(());
-        }
+        Cmd::Ledger { json } => return print_ledger(&infused()?.config, *json),
         Cmd::Ghost => {
-            let g = fuse(&ctx)?;
+            let g = fuse(&infused()?)?;
             println!("{}", serde_json::to_string_pretty(&g)?);
             return Ok(());
         }
-        Cmd::Validate(_)
-        | Cmd::Install { .. }
-        | Cmd::Uninstall(_)
-        | Cmd::On { .. }
-        | Cmd::Off { .. }
-        | Cmd::Status(_)
-        | Cmd::Rollback(_) => unreachable!("an install verb is run before the entry points"),
-        Cmd::Environment { json } => {
-            let ghost = fuse(&ctx)?;
-            let rows = environment::derive(&ghost, &ctx.host);
-            match json {
-                true => println!("{}", serde_json::to_string_pretty(&rows)?),
-                false => {
-                    for r in rows {
-                        let why = r
-                            .readiness
-                            .why()
-                            .map(|w| format!(" ({w})"))
-                            .unwrap_or_default();
-                        println!("{:<11} {} ({}){why}", r.readiness.label(), r.name, r.part);
-                    }
-                    for n in &ghost.not_understood {
-                        println!("not understood {n}");
-                    }
-                }
-            }
-            return Ok(());
-        }
-    };
-    let items = entry(&ctx, &call(a)?)?;
-    match (&a.claude_event, a.json) {
-        (Some(_), _) if items.is_empty() => {}
-        (Some(event), _) => {
-            let context: String = items.iter().map(|i| i.text.as_str()).collect();
-            let out = json!({"hookSpecificOutput": {
-                "hookEventName": event, "additionalContext": context}});
-            println!("{out}");
-        }
-        (None, true) => println!("{}", json!({ "items": items })),
-        (None, false) => items.iter().for_each(|i| print!("{}", i.text)),
-    }
-    Ok(())
-}
-
-/// The ghost's own install verbs, which need no infusion.
-fn install_verb(cmd: &Cmd) -> Result<Option<u8>> {
-    use shell_claude::{install, rollback, status, switch, uninstall};
-    // Only the verbs that read a project ask where they run: a hook must
-    // still answer when its working dir is gone.
-    let here = || std::env::current_dir().context("cannot read the working dir");
-    Ok(Some(match cmd {
+        Cmd::Environment { json } => return print_environment(&infused()?, *json),
         Cmd::Validate(c) => install::validate(&c.setup()?).map(|()| 0)?,
         Cmd::Install {
             checkout,
@@ -354,19 +265,96 @@ fn install_verb(cmd: &Cmd) -> Result<Option<u8>> {
         Cmd::Install { checkout, .. } => install::install(&checkout.setup()?)?,
         Cmd::Uninstall(c) => uninstall::uninstall(&c.setup()?)?,
         Cmd::On { scope } | Cmd::Off { scope } => {
+            let on = matches!(cli.cmd, Cmd::On { .. });
             let config = ConfigDir::from_env()?.context("HOME is not set")?;
-            let cli = shell_claude::plugins::Cli::from_env(config);
-            switch::switch(&cli, matches!(cmd, Cmd::On { .. }), scope, &here()?)?;
+            let shell = shell_claude::plugins::Cli::from_env(config);
+            switch::switch(&shell, on, scope, &here()?)?;
             0
         }
         Cmd::Status(c) => status::status(&c.setup()?, &here()?)?,
         Cmd::Rollback(c) => rollback::rollback(&c.setup()?)?,
-        _ => return Ok(None),
-    }))
+    };
+    match rc {
+        0 => Ok(()),
+        n => Err(anyhow::anyhow!(
+            "finished, with {n} step(s) left alone; see above"
+        )),
+    }
+}
+
+fn infused() -> Result<Infusion> {
+    let config = Config::from_env()?;
+    // Where this shell keeps its own things, read the same way for every
+    // command, so a config dir it cannot take fails them all alike.
+    let dir = ConfigDir::from_env()?;
+    let installed = Claude {
+        config: dir.clone(),
+        cache: Some(config.shells().join("claude")),
+        vars: None,
+    };
+    Ok(Infusion {
+        config,
+        host: Host::from_env(),
+        source: Box::new(Transcripts {
+            projects: dir.map(|d| d.projects()),
+        }),
+        installed: Box::new(installed),
+    })
+}
+
+fn answer(entry: fn(&Infusion, &Call) -> Result<Vec<Item>>, a: &CallArgs) -> Result<()> {
+    let items = entry(&infused()?, &call(a)?)?;
+    match (&a.claude_event, a.json) {
+        (Some(_), _) if items.is_empty() => {}
+        (Some(event), _) => {
+            let context: String = items.iter().map(|i| i.text.as_str()).collect();
+            let out = json!({"hookSpecificOutput": {
+                "hookEventName": event, "additionalContext": context}});
+            println!("{out}");
+        }
+        (None, true) => println!("{}", json!({ "items": items })),
+        (None, false) => items.iter().for_each(|i| print!("{}", i.text)),
+    }
+    Ok(())
+}
+
+fn print_ledger(config: &Config, json: bool) -> Result<()> {
+    let records = ledger::read(config)?;
+    let rows = ledger::summary(&records);
+    let dismissed = ledger::dismissed_count(&records);
+    match json {
+        true => println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({"things": rows, "dismissed": dismissed}))?
+        ),
+        false => print!("{}", ledger::render(&rows, dismissed)),
+    }
+    Ok(())
+}
+
+fn print_environment(ctx: &Infusion, json: bool) -> Result<()> {
+    let ghost = fuse(ctx)?;
+    let rows = environment::derive(&ghost, &ctx.host);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&rows)?);
+        return Ok(());
+    }
+    for r in rows {
+        let why = r
+            .readiness
+            .why()
+            .map(|w| format!(" ({w})"))
+            .unwrap_or_default();
+        println!("{:<11} {} ({}){why}", r.readiness.label(), r.name, r.part);
+    }
+    for n in &ghost.not_understood {
+        println!("not understood {n}");
+    }
+    Ok(())
 }
 
 fn fuse(ctx: &Infusion) -> Result<Ghost> {
-    ctx.shell.ghost(std::env::current_dir().ok().as_deref())
+    ctx.ghost(std::env::current_dir().ok().as_deref())
 }
 
 fn call(a: &CallArgs) -> Result<Call> {

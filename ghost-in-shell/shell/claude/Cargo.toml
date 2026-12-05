@@ -18,6 +18,9 @@ infusion = { path = "../../infusion" }
 plain = { path = "../../../plain" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# The on-demand carrier's MCP server, on a single-threaded runtime.
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt"] }
 # The reuse check stages plain into a scratch dir.
 tempfile = "3"
 

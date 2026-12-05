@@ -1,11 +1,6 @@
-//! The rules a bring-in keeps in a persona's memory, moved into its own
-//! text. A bring-in that learns during a session (writing-style's "new
-//! rule:") saves to the persona's memory through the memory's own server,
-//! tagging the memory `metadata.bring-in: <name>` (a `Save` with its
-//! `thing`). At the batch the core offers one item per bring-in with
-//! tagged rules: move those rules, and any in its older rules files, into
-//! its text, as a proposal on its source. See project.md "My harness",
-//! Adaptation.
+//! Moving the rules a bring-in saved to memory, and those in its older rules
+//! files, into its own text as a proposal on its source. See project.md
+//! "My harness", Adaptation.
 
 use super::save::Save;
 use super::{id, Evidence, Finding, Kind, Op};
@@ -25,29 +20,22 @@ pub struct Move {
     pub memory: Option<String>,
 }
 
-/// One older rules file: its path, its key, and its rules.
 struct Older {
     path: String,
     key: String,
     rules: Vec<String>,
 }
 
-/// An own bring-in's older rules files: each bound config value that is
-/// not a state tier and is a file in the tier shape, `- ` entries under a
-/// `## ` heading. A rule is its entry line without the date lead, with the
-/// indented lines under it. A borrowed bring-in's files are never moved.
+/// An older rules file is a bound config value, not a state tier, in the
+/// tier shape: `- ` entries under a `## ` heading. A rule drops the date
+/// lead and keeps its indented lines. A borrowed bring-in's files are never
+/// moved.
 fn older(b: &BringIn) -> Vec<Older> {
-    let own = b
-        .record
-        .as_ref()
-        .is_some_and(|r| r.tenure == ghost::parts::Tenure::Own);
-    let Some(d) = b.declaration().filter(|_| own) else {
+    let Some(d) = b.declaration().filter(|_| b.lender().is_none()) else {
         return vec![];
     };
     let tiers: BTreeSet<&str> = d.state.iter().flat_map(|s| s.keys()).collect();
-    let Some(values) = b.record.as_ref().map(|r| &r.values) else {
-        return vec![];
-    };
+    let values = &b.values;
     let mut out = vec![];
     for key in d.config.keys().filter(|k| !tiers.contains(k.as_str())) {
         let Some(at) = values.get(key) else {
@@ -106,10 +94,9 @@ fn rule_key(thing: &str, rule: &str) -> String {
     format!("rule:{thing}:{}", squash(rule).to_lowercase())
 }
 
-/// The move items: one per bring-in with rules to move that no decided or
-/// waiting move already holds (`held`). Each is a nature finding on the
-/// bring-in carrying the text to add, and the keys it moves. An older file
-/// is read again only once it changed, and then gives only its new rules.
+/// Rules already in a decided or waiting move (`held`) are left out. An
+/// older file is read again only once it changed, and then gives only its
+/// new rules.
 pub fn items(ghost: &Ghost, saved: &[Save], held: &BTreeSet<String>) -> Vec<(Finding, Vec<Move>)> {
     let mut out = vec![];
     for b in ghost.bring_ins.iter().filter(|b| b.declaration().is_some()) {
@@ -179,7 +166,6 @@ pub fn items(ghost: &Ghost, saved: &[Save], held: &BTreeSet<String>) -> Vec<(Fin
             Finding {
                 thing: Some(thing),
                 kind: Kind::Nature,
-                tier: None,
                 op: Op::Add,
                 persona: None,
                 guess: false,
@@ -203,12 +189,10 @@ fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or_default().trim().to_string()
 }
 
-/// A rule's later lines, indented under its bullet.
 fn indent(s: &str) -> String {
     s.lines().map(str::trim).collect::<Vec<_>>().join("\n  ")
 }
 
-/// The proposal's last line: the memories to remove once it lands.
 pub fn remove_line(moves: &[Move]) -> Option<String> {
     let memories: Vec<&str> = moves.iter().filter_map(|m| m.memory.as_deref()).collect();
     (!memories.is_empty()).then(|| {

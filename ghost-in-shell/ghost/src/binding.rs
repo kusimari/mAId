@@ -1,13 +1,10 @@
-//! Bound values: what a declared config key holds where the unit runs,
-//! read from how the shell registered it through the key's `bind` (the
-//! argument after `--store`, the registered command, an env value) or a
-//! declared path. See project.md "My harness", "The bring-in contract".
+//! Bound values: what a declared config key holds where the unit runs, read
+//! from how the shell registered it. See project.md "The bring-in contract".
 
 use crate::contract::Declaration;
 use crate::installed::{Installed, Registration};
 use std::collections::BTreeMap;
 
-/// Every declared config key that binds to a value here.
 pub fn values(
     d: &Declaration,
     registration: Option<&Registration>,
@@ -81,7 +78,7 @@ pub fn expand(template: &str, var: &dyn Fn(&str) -> Option<String>) -> Option<St
     Some(out)
 }
 
-/// The `}` that closes a `${`, nested ones counted.
+/// Nested `${` are counted.
 fn closing(s: &str) -> Option<usize> {
     let mut depth = 0;
     for (i, c) in s.char_indices() {
@@ -99,12 +96,12 @@ fn closing(s: &str) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::contract::Key;
-    use crate::installed::Unit;
+    use crate::installed::Listing;
 
     struct Env(&'static [(&'static str, &'static str)]);
     impl Installed for Env {
-        fn units(&self, _: Option<&std::path::Path>) -> anyhow::Result<Vec<Unit>> {
-            Ok(vec![])
+        fn read(&self, _: Option<&std::path::Path>) -> anyhow::Result<Listing> {
+            Ok(Listing::default())
         }
         fn var(&self, n: &str) -> Option<String> {
             self.0

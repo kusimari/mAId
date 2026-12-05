@@ -1,15 +1,12 @@
-//! Claude Code's transcripts as a session source: one JSONL file per
-//! session under `<projects>/<project dir>/<session>.jsonl`, each
-//! sub-agent in `<session>/subagents/agent-<id>.jsonl`.
-//!
-//! Claude Code calls the line format internal, so lines are read as plain
-//! JSON values and only the fields named here are used: a line of a shape
+//! Claude Code's transcripts as a session source: one JSONL file per session,
+//! each sub-agent's under `<session>/subagents/`. Claude Code calls the line
+//! format internal, so lines are read as plain JSON values: a line of a shape
 //! not known is skipped, and one that is not JSON is counted.
 
 use anyhow::{anyhow, bail, Context, Result};
 use infusion::call::Where;
-use infusion::experience::source::{Located, SessionSource, Sources};
-use infusion::experience::{Bundle, Did, Entry, Friction, Struggle, Who};
+use infusion::experience::source::{Located, SessionSource};
+use infusion::experience::{Bundle, Did, Entry, Friction, McpCall, Struggle, Who, Wrote};
 use infusion::expression::delivery::check_id;
 use plain::claude_config::project_dir_name;
 use serde_json::Value;
@@ -20,32 +17,11 @@ use std::path::{Path, PathBuf};
 /// The name of Claude Code's own session source.
 pub const DEFAULT: &str = "claude-code";
 
-/// The session sources this shell offers: its own transcripts, under the
-/// projects dir of the config dir it runs for (`config_dir`).
 pub struct Transcripts {
     pub projects: Option<PathBuf>,
 }
 
-impl Sources for Transcripts {
-    fn named(&self, name: Option<&str>) -> Result<Box<dyn SessionSource>> {
-        match name.unwrap_or(DEFAULT) {
-            DEFAULT => {
-                let root = self.projects.clone().ok_or_else(|| {
-                    anyhow!("no Claude Code dir: HOME and CLAUDE_CONFIG_DIR unset")
-                })?;
-                Ok(Box::new(Claude { root }))
-            }
-            other => bail!("no session source for {other} yet"),
-        }
-    }
-}
-
-pub struct Claude {
-    /// The projects dir.
-    pub root: PathBuf,
-}
-
-impl SessionSource for Claude {
+impl SessionSource for Transcripts {
     fn name(&self) -> &'static str {
         DEFAULT
     }
@@ -71,46 +47,25 @@ impl SessionSource for Claude {
     }
 
     fn pack(&self, at: &Located) -> Result<Bundle> {
-        let text = fs::read_to_string(&at.transcript)
-            .with_context(|| format!("cannot read {}", at.transcript.display()))?;
-        let mut main = vec![];
-        let mut side: BTreeMap<String, Vec<(usize, Value)>> = BTreeMap::new();
-        let mut skipped = 0;
-        for (n, line) in text.lines().enumerate() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            match serde_json::from_str::<Value>(line) {
-                Ok(v) if v["isSidechain"] == true => {
-                    let agent = v["agentId"].as_str().unwrap_or("sidechain").to_string();
-                    side.entry(agent).or_default().push((n + 1, v));
-                }
-                Ok(v) => main.push((n + 1, v)),
-                Err(_) => skipped += 1,
-            }
-        }
+        let (lines, skipped) = read_lines(&at.transcript)?;
+        let (side, main): (Vec<_>, Vec<_>) = lines
+            .into_iter()
+            .partition(|(_, v)| v["isSidechain"] == true);
         let file = at.transcript.display().to_string();
         let mut bundle = pack_lines(&at.session, &file, main, Who::Person);
         bundle.skipped_lines = skipped;
         for sub in &at.subs {
-            let text = fs::read_to_string(sub)
-                .with_context(|| format!("cannot read {}", sub.display()))?;
-            let mut lines = vec![];
-            let mut skipped = 0;
-            for (n, line) in text.lines().enumerate() {
-                if line.trim().is_empty() {
-                    continue;
-                }
-                match serde_json::from_str::<Value>(line) {
-                    Ok(v) => lines.push((n + 1, v)),
-                    Err(_) => skipped += 1,
-                }
-            }
+            let (lines, skipped) = read_lines(sub)?;
             let mut b = pack_lines(&stem(sub)?, &sub.display().to_string(), lines, Who::Agent);
             b.skipped_lines = skipped;
             bundle.sub_sessions.push(b);
         }
-        for (agent, lines) in side {
+        let mut chains: BTreeMap<String, Vec<(usize, Value)>> = BTreeMap::new();
+        for (n, v) in side {
+            let agent = v["agentId"].as_str().unwrap_or("sidechain").to_string();
+            chains.entry(agent).or_default().push((n, v));
+        }
+        for (agent, lines) in chains {
             bundle
                 .sub_sessions
                 .push(pack_lines(&agent, &file, lines, Who::Agent));
@@ -119,12 +74,38 @@ impl SessionSource for Claude {
     }
 }
 
-impl Claude {
-    /// A transcript a carrier named: a regular file `<session>.jsonl`
-    /// inside the projects dir, and nowhere else.
+/// A JSONL file's lines as JSON, each with its line number, and how many
+/// were not JSON.
+fn read_lines(path: &Path) -> Result<(Vec<(usize, Value)>, usize)> {
+    let text =
+        fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let (mut lines, mut skipped) = (vec![], 0);
+    for (n, line) in text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+    {
+        match serde_json::from_str::<Value>(line) {
+            Ok(v) => lines.push((n + 1, v)),
+            Err(_) => skipped += 1,
+        }
+    }
+    Ok((lines, skipped))
+}
+
+impl Transcripts {
+    fn root(&self) -> Result<&Path> {
+        self.projects
+            .as_deref()
+            .ok_or_else(|| anyhow!("no Claude Code dir: HOME and CLAUDE_CONFIG_DIR unset"))
+    }
+
+    /// Only a regular file `<session>.jsonl` inside the projects dir, and
+    /// nowhere else.
     fn inside(&self, p: &Path, session: Option<&str>) -> Result<PathBuf> {
-        let root = fs::canonicalize(&self.root)
-            .with_context(|| format!("no Claude Code projects dir at {}", self.root.display()))?;
+        let at = self.root()?;
+        let root = fs::canonicalize(at)
+            .with_context(|| format!("no Claude Code projects dir at {}", at.display()))?;
         let real =
             fs::canonicalize(p).with_context(|| format!("no transcript at {}", p.display()))?;
         if !real.starts_with(&root) || !fs::metadata(&real)?.is_file() {
@@ -143,9 +124,10 @@ impl Claude {
     }
 
     fn by_id(&self, session: &str) -> Result<PathBuf> {
+        let root = self.root()?;
         let name = format!("{session}.jsonl");
-        let mut dirs: Vec<PathBuf> = fs::read_dir(&self.root)
-            .with_context(|| format!("cannot list {}", self.root.display()))?
+        let mut dirs: Vec<PathBuf> = fs::read_dir(root)
+            .with_context(|| format!("cannot list {}", root.display()))?
             .flatten()
             .map(|e| e.path())
             .collect();
@@ -156,23 +138,23 @@ impl Claude {
             .ok_or_else(|| {
                 anyhow!(
                     "no transcript for session {session} under {}",
-                    self.root.display()
+                    root.display()
                 )
             })
     }
 
-    /// With no id: the newest transcript for the working dir.
     fn newest(&self, cwd: Option<&Path>) -> Result<PathBuf> {
         let cwd = cwd
             .and_then(Path::to_str)
             .ok_or_else(|| anyhow!("name the session, or the working dir it ran in"))?;
-        let dir = self.root.join(project_dir_name(cwd));
+        let root = self.root()?;
+        let dir = root.join(project_dir_name(cwd));
         list_jsonl(&dir)?
             .into_iter()
             .filter_map(|f| Some((fs::metadata(&f).ok()?.modified().ok()?, f)))
             .max()
             .map(|(_, f)| f)
-            .ok_or_else(|| anyhow!("no transcript for {cwd} under {}", self.root.display()))
+            .ok_or_else(|| anyhow!("no transcript for {cwd} under {}", root.display()))
     }
 }
 
@@ -183,7 +165,6 @@ fn stem(p: &Path) -> Result<String> {
         .ok_or_else(|| anyhow!("{} has no name", p.display()))
 }
 
-/// Every `*.jsonl` file in `dir`, in name order; none when it is absent.
 fn list_jsonl(dir: &Path) -> Result<Vec<PathBuf>> {
     let rd = match fs::read_dir(dir) {
         Ok(rd) => rd,
@@ -251,7 +232,6 @@ fn pack_lines(session: &str, file: &str, lines: Vec<(usize, Value)>, user: Who) 
     p.b
 }
 
-/// A tool result's text: a string, or its text blocks joined.
 fn text_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -478,6 +458,8 @@ impl Packer<'_> {
         let at = self.at(n);
         self.b.did.push(Did {
             at,
+            mcp: mcp_call(&tool),
+            wrote: wrote(&tool, input),
             tool,
             input: input.to_string(),
             truncated: false,
@@ -485,6 +467,48 @@ impl Packer<'_> {
             failed: false,
         });
     }
+}
+
+/// Claude Code's name for an MCP tool, `mcp__<server>__<tool>`, where a
+/// plugin's server is `plugin_<plugin>_<server>` and a plugin's name has
+/// no `_` (it is kebab-case). Where that fails, a save may be missed or
+/// put on the wrong memory; removal still needs the session to have made
+/// it and its hash to match.
+fn mcp_call(tool: &str) -> Option<McpCall> {
+    let (server, tool) = tool.strip_prefix("mcp__")?.split_once("__")?;
+    let server = server
+        .strip_prefix("plugin_")
+        .and_then(|r| r.split_once('_'))
+        .filter(|(plugin, _)| !plugin.is_empty())
+        .map_or(server, |(_, name)| name);
+    Some(McpCall {
+        server: server.into(),
+        tool: tool.into(),
+    })
+}
+
+/// Claude Code's own file tools: `Write` puts `content` whole at
+/// `file_path`; `Edit` and `MultiEdit` put each `new_string` there.
+fn wrote(tool: &str, input: &Value) -> Option<Wrote> {
+    let (text, whole) = match tool {
+        "Write" => (input["content"].as_str()?.to_string(), true),
+        "Edit" => (input["new_string"].as_str()?.to_string(), false),
+        "MultiEdit" => (
+            input["edits"]
+                .as_array()?
+                .iter()
+                .filter_map(|e| e["new_string"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            false,
+        ),
+        _ => return None,
+    };
+    Some(Wrote {
+        path: input["file_path"].as_str()?.into(),
+        text,
+        whole,
+    })
 }
 
 #[cfg(test)]
@@ -510,10 +534,15 @@ mod tests {
         }
     }
 
-    fn fixture() -> (TempDir, Claude) {
+    fn fixture() -> (TempDir, Transcripts) {
         let dir = TempDir::new().unwrap();
         let root = crate::fixtures::claude_projects(dir.path());
-        (dir, Claude { root })
+        (
+            dir,
+            Transcripts {
+                projects: Some(root),
+            },
+        )
     }
 
     fn packed() -> Bundle {
@@ -653,7 +682,7 @@ mod tests {
     #[test]
     fn a_session_is_found_by_its_end_event_path_by_id_or_as_the_newest_for_a_dir() {
         let (d, c) = fixture();
-        let path = c.root.join(format!("-work/{S}.jsonl"));
+        let path = c.root().unwrap().join(format!("-work/{S}.jsonl"));
         let by_path = c.locate(None, &at_path(&path)).unwrap();
         assert_eq!(by_path.session, S);
         assert_eq!(by_path.subs.len(), 1);
@@ -702,7 +731,9 @@ mod tests {
         let t = root.join(format!("-work/{S}.jsonl"));
         fs::create_dir_all(t.parent().unwrap()).unwrap();
         fs::write(&t, text).unwrap();
-        let c = Claude { root };
+        let c = Transcripts {
+            projects: Some(root),
+        };
         let at = c.locate(Some(S), &Where::default()).unwrap();
         c.pack(&at).unwrap().conversation_bytes()
     }
@@ -727,6 +758,57 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_mcp_call_names_its_server_as_registered_or_as_its_plugin_ships_it() {
+        let server = |tool: &str| mcp_call(tool).map(|c| (c.server, c.tool));
+        let named = |s: &str| Some((s.to_string(), "memory_create".to_string()));
+        assert_eq!(
+            server("mcp__personal-memory__memory_create"),
+            named("personal-memory")
+        );
+        assert_eq!(
+            server("mcp__plugin_maid_personal-memory__memory_create"),
+            named("personal-memory")
+        );
+        assert_eq!(
+            server("mcp__plugin_x_otherpersonal-memory__memory_create"),
+            named("otherpersonal-memory")
+        );
+        assert_eq!(
+            server("mcp__plugin__personal-memory__memory_create"),
+            Some(("plugin".into(), "personal-memory__memory_create".into())),
+            "a plugin's name is never empty"
+        );
+        assert_eq!(server("Write"), None);
+    }
+
+    #[test]
+    fn the_shells_file_tools_say_what_they_wrote() {
+        let w = |tool: &str, input: Value| wrote(tool, &input).map(|w| (w.path, w.text, w.whole));
+        assert_eq!(
+            w(
+                "Write",
+                serde_json::json!({"file_path": "/a", "content": "all"})
+            ),
+            Some(("/a".into(), "all".into(), true))
+        );
+        assert_eq!(
+            w(
+                "Edit",
+                serde_json::json!({"file_path": "/a", "old_string": "x", "new_string": "y"})
+            ),
+            Some(("/a".into(), "y".into(), false))
+        );
+        assert_eq!(
+            w(
+                "MultiEdit",
+                serde_json::json!({"file_path": "/a", "edits": [{"new_string": "p"}, {"new_string": "q"}]})
+            ),
+            Some(("/a".into(), "p\nq".into(), false))
+        );
+        assert_eq!(w("Read", serde_json::json!({"file_path": "/a"})), None);
+    }
+
     /// infusion's own tests read the fixture session as a packed bundle,
     /// since they cannot pack a transcript. This is where that file comes
     /// from, so the two cannot drift: what this packer gives for the
@@ -737,7 +819,7 @@ mod tests {
         let (_d, c) = fixture();
         let at = c.locate(Some(S), &Where::default()).unwrap();
         let packed = serde_json::to_string_pretty(&c.pack(&at).unwrap()).unwrap();
-        let here = packed.replace(&c.root.display().to_string(), "/fixtures/claude");
+        let here = packed.replace(&c.root().unwrap().display().to_string(), "/fixtures/claude");
         let shared =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../infusion/fixtures/session.json");
         let read = fs::read_to_string(&shared).unwrap();

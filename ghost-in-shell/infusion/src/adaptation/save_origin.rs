@@ -1,18 +1,13 @@
-//! SaveOrigin: where a save to memory came from, the person's words, the
-//! agent's own, or tool or web content, told from the words seen in the
-//! session before the save's call. The batch shows it beside each save so
-//! the person can judge it; the reflector judges what this count cannot.
-//! See project.md "My harness", Adaptation, "Saved in memory".
+//! Where a save to memory came from, told by word overlap with what came
+//! before its call. See project.md "My harness", Adaptation, "Saved in memory".
 
 use crate::experience::{squash, Bundle, Who};
+use crate::expression::fit::words;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
-/// Where a save came from.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum SaveOrigin {
-    /// The person's own words.
     Person,
     /// The agent's own words: nothing before it says most of it.
     Agent,
@@ -30,22 +25,8 @@ impl SaveOrigin {
     }
 }
 
-/// The longest of the person's words shown beside a save.
+/// The most characters of the person's words shown beside a save.
 const SHOWN: usize = 120;
-
-/// Words too common to tell one text from another.
-const COMMON: [&str; 16] = [
-    "the", "and", "for", "not", "but", "with", "this", "that", "are", "you", "was", "its", "from",
-    "into", "have", "has",
-];
-
-fn words(text: &str) -> BTreeSet<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.chars().count() >= 3 && !COMMON.contains(w))
-        .map(str::to_string)
-        .collect()
-}
 
 /// `<file>:<line>` as its parts.
 fn place(at: &str) -> Option<(&str, usize)> {
@@ -61,9 +42,8 @@ fn before(at: &str, call: &str) -> bool {
     }
 }
 
-/// Where the save at `call` with `text` came from, and the person's words
-/// that led to it: the turn that says most of it when it is theirs, else
-/// their last turn before it.
+/// The words shown are the person's turn that says most of it when the save
+/// is theirs, else their last turn before it.
 pub fn of(bundle: &Bundle, call: &str, text: &str) -> (SaveOrigin, Option<String>) {
     let want = words(text);
     let cover = |t: &str| words(t).intersection(&want).count();
@@ -156,6 +136,8 @@ mod tests {
                     "Style guide: always write commit subjects in the imperative mood",
                 )),
                 failed: false,
+                mcp: None,
+                wrote: None,
             }],
             ..Default::default()
         }

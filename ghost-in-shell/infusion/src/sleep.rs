@@ -1,7 +1,5 @@
-//! sleep: a session whose outcome is done, from its end event or
-//! from the person's close or reflect, waiting to be reflected on. One
-//! file per session under `<state>/sleep/`, so nothing depends on an end
-//! event firing: a close marks the session the same way.
+//! sleep: a session whose outcome is done, waiting to be reflected on. One
+//! file per session, so a close marks it the same way as an end event.
 
 use crate::call::{Call, Close, Infusion, Item};
 use crate::experience::locate;
@@ -55,13 +53,11 @@ fn write(config: &Config, m: &Mark) -> Result<()> {
         .with_context(|| format!("cannot write {}", p.display()))
 }
 
-/// The reason an end event gives.
 pub const END: &str = "end";
 
-/// Mark a session. The first mark's source stays; a later one adds its
-/// reason and opens the session again, since there is more to reflect on,
-/// except the end event after the person reflected and decided: closing
-/// is the usual last thing a session does.
+/// The first mark's source stays. A later mark opens the session again,
+/// since there is more to reflect on, except the end event after a decided
+/// reflection: closing is the usual last thing a session does.
 pub fn mark(config: &Config, at: &Located, cwd: Option<&str>, reason: &str) -> Result<Mark> {
     let m = match read(config, &at.session)? {
         Some(mut m) => {
@@ -122,10 +118,9 @@ pub fn waiting(config: &Config) -> Result<Vec<Mark>> {
     Ok(out)
 }
 
-/// sleep: marks a session done, from its end event or the person's close
-/// or reflect. Nothing else happens until the person reflects.
+/// Nothing else happens until the person reflects.
 pub fn sleep(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
-    let (_, at) = locate(ctx, call)?;
+    let at = locate(ctx, call)?;
     // A shell's end event carries its own reason (`other`, `clear`, ...);
     // to the mark it is the end, whatever ended it.
     let reason = match &call.close {
@@ -160,7 +155,6 @@ mod tests {
         Config {
             state: dir.join("state"),
             candidates: true,
-            old_names: vec![],
         }
     }
 

@@ -1,18 +1,12 @@
-//! The prefix: the text in front of a prompt. In order, the essentials that
-//! changed (in full), their short form when it is due (`Reinforcement`,
-//! timed by `Drift`), and the candidates under their framing line; at most
-//! `TURN_BYTES` in all, and only what the session does not already hold.
-//! A second prompt with nothing changed and nothing drifted gets nothing.
-//! See the initiative spec `harness-core`, "On Claude Code" (the prefix),
-//! and project.md, "Expression".
+//! The prefix: the text in front of a prompt, only what the session does not
+//! already hold. See the initiative spec `harness-core`, "On Claude Code" (the prefix).
 
 use crate::call::{Call, Carrier, Infusion, Item};
 use crate::experience::source::Located;
 use crate::expression::candidate::{self, Candidate, FRAMING};
 use crate::expression::delivery::{self, Record};
 use crate::expression::drift::{self, Drift};
-use crate::expression::essentials::Essentials;
-use crate::expression::reinforcement;
+use crate::expression::essentials::{self, Essentials, Short};
 use anyhow::Result;
 use std::collections::BTreeSet;
 
@@ -24,9 +18,8 @@ pub const TURN_BYTES: usize = 9_000;
 /// it goes, not whether its text was seen.
 pub const SHORT: &str = "reinforce.short";
 
-/// The items this call places for `essentials` and `candidates`, and, on
-/// an append carrier with a session, what the session's drift state
-/// becomes.
+/// On an append carrier with a session, this also writes the session's
+/// drift state.
 pub fn place(
     ctx: &Infusion,
     call: &Call,
@@ -54,7 +47,7 @@ pub fn place(
     };
     let fits = essentials.fit_ids();
     let full: BTreeSet<&str> = fresh_full.iter().map(|i| i.id.as_str()).collect();
-    let shorts: Vec<reinforcement::Short> = match &drift {
+    let shorts: Vec<Short> = match &drift {
         None => vec![],
         Some(d) => {
             let returning = d.returning(&fits);
@@ -70,7 +63,7 @@ pub fn place(
     };
 
     let mut items = fresh_full;
-    if let Some(text) = reinforcement::text(&shorts) {
+    if let Some(text) = essentials::short_form(&shorts) {
         let ids: Vec<&str> = shorts.iter().map(|s| s.id.as_str()).collect();
         items.push(Item {
             id: SHORT.into(),
@@ -127,19 +120,16 @@ fn placed_whole(essentials: &Essentials, d: &Drift, sent: &BTreeSet<&str>) -> bo
         || (!full.is_empty() && full.iter().all(|id| sent.contains(id)))
 }
 
-/// How many bytes of conversation the session holds, where the call names
-/// its file and the session source can read it as this session's: the
-/// source decides which of the file's entries are conversation, since a
+/// The session source decides which entries are conversation, since a
 /// shell writes its own bookkeeping there too. Sub-agents' files are not
-/// read. `None` otherwise, and drift then counts the prompts' bytes.
+/// read. `None` when it cannot be read, and drift then counts the prompts' bytes.
 fn conversation_size(ctx: &Infusion, call: &Call) -> Option<u64> {
     call.at.transcript.as_ref()?;
-    let source = ctx.sources.named(call.at.source.as_deref()).ok()?;
     let at = Located {
         subs: vec![],
-        ..source.locate(call.session.as_deref(), &call.at).ok()?
+        ..ctx.source.locate(call.session.as_deref(), &call.at).ok()?
     };
-    Some(source.pack(&at).ok()?.conversation_bytes())
+    Some(ctx.source.pack(&at).ok()?.conversation_bytes())
 }
 
 #[cfg(test)]
@@ -223,7 +213,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         world(dir.path());
         let c = Infusion {
-            sources: Box::new(crate::testing::SaidLines),
+            source: Box::new(crate::testing::SaidLines),
             ..ctx(dir.path())
         };
         let t = dir.path().join("t.jsonl");

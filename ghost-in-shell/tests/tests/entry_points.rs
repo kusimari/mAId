@@ -5,7 +5,9 @@
 use ghost::config::Config;
 use ghost::environment::Host;
 use infusion::call::{Call, Carrier, Close, Infusion, Where};
+use infusion::expression::here::Here;
 use infusion::genome::{picture, render};
+use infusion::Slice;
 use infusion::{experience, sleep};
 use shell_claude::transcript::Transcripts;
 use std::path::{Path, PathBuf};
@@ -20,11 +22,10 @@ fn ctx(dir: &Path, projects: Option<PathBuf>) -> Infusion {
         config: Config {
             state: dir.join("state"),
             candidates: true,
-            old_names: vec![],
         },
         host: Host::default(),
-        sources: Box::new(Transcripts { projects }),
-        shell: Box::new(Vec::<ghost::installed::Unit>::new()),
+        source: Box::new(Transcripts { projects }),
+        installed: Box::new(Vec::<ghost::installed::Unit>::new()),
     }
 }
 
@@ -46,7 +47,6 @@ fn an_end_event_marks_the_session_and_the_genome_counts_it_waiting() {
         at: Where {
             cwd: Some("/work".into()),
             transcript: Some(projects.join(format!("-work/{S}.jsonl"))),
-            ..Where::default()
         },
         ..call(Some(S), Carrier::Append)
     };
@@ -54,9 +54,9 @@ fn an_end_event_marks_the_session_and_the_genome_counts_it_waiting() {
         sleep(&c, &end).unwrap().is_empty(),
         "an ended session is told nothing"
     );
-    let p = picture(&c).unwrap();
+    let p = picture(&c, &Here::default()).unwrap();
     assert_eq!(p.waiting, 1);
-    assert!(render(&p).contains("  to reflect on: 1 sessions marked for sleep"));
+    assert!(render(&p, Slice::Whole).contains("  to reflect on: 1 sessions marked for sleep"));
     let listed = experience(&c, &call(None, Carrier::OnDemand)).unwrap();
     assert!(
         listed[0].text.contains(&format!("  {S} (end, ")),
@@ -92,24 +92,6 @@ fn a_close_names_the_session_and_experience_packs_and_stores_it() {
     );
     let none = experience(&c, &call(None, Carrier::OnDemand)).unwrap();
     assert!(none[0].text.contains("sessions to reflect on: 1"));
-}
-
-#[test]
-fn a_source_not_built_says_so() {
-    let dir = TempDir::new().unwrap();
-    let k = Call {
-        at: Where {
-            source: Some("pi".into()),
-            cwd: Some("/w".into()),
-            ..Where::default()
-        },
-        ..call(Some("s"), Carrier::OnDemand)
-    };
-    let e = sleep(&ctx(dir.path(), None), &k).unwrap_err();
-    assert!(
-        e.to_string().contains("no session source for pi yet"),
-        "{e}"
-    );
 }
 
 #[test]

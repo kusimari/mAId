@@ -1,9 +1,8 @@
-//! The work's own record: where a turn bring-in says the work keeps its
-//! goal, next step and state (contract field `record`), found under the
-//! session's location. The record stays the work's; this only reads it.
+//! The work's own record: where a turn bring-in says the work keeps its goal,
+//! next step and state (contract field `record`). The record stays the work's; this only reads it.
 
 use crate::expression::here::Here;
-use ghost::contract;
+use ghost::{contract, markdown};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -42,29 +41,13 @@ pub fn find(pointers: &[String], here: &Here) -> Result<Option<Record>, String> 
             |names: &[&str]| -> Option<String> { lines.iter().find_map(|l| labelled(l, names)) };
         let text = contract::read_small(&file).unwrap_or_default();
         return Ok(Some(Record {
-            goal: title(&text),
+            goal: markdown::title(&text),
             state: field(&["stage", "state"]),
             next: field(&["ready for", "next"]),
             file,
         }));
     }
     Ok(None)
-}
-
-/// The file's first `# ` heading outside fenced code.
-fn title(text: &str) -> Option<String> {
-    let mut fenced = false;
-    for line in text.lines() {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fenced = !fenced;
-        } else if !fenced {
-            if let Some(title) = t.strip_prefix("# ") {
-                return Some(title.trim().to_string());
-            }
-        }
-    }
-    None
 }
 
 /// The one file, or among several the one whose stem is a whole

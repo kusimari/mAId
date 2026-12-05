@@ -1,16 +1,13 @@
-//! Essentials: what a turn keeps in reach. The acting persona and its
-//! memory, the goal and next step from the work's own record, and the
-//! first rules of each turn bring-in that fits (at most `fit::CAP`). Each
-//! has its full item, sent when it changes, and its short form, sent again
-//! once drifted (`Reinforcement`). See the initiative spec `harness-core`,
-//! "Each turn: expression".
+//! Essentials: what a turn keeps in reach, each a full item sent when it
+//! changes and a short form sent again once drifted (D2). See the
+//! initiative spec `harness-core`, "Each turn: expression".
 
 use crate::call::Item;
 use crate::expression::fit::{self, Fit};
 use crate::expression::here::Here;
-use crate::expression::reinforcement::{self, Short};
 use crate::expression::{clip, delivery, one_line, record, FIELD_BYTES, TAG};
 use ghost::contract::{self, Scope};
+use ghost::markdown;
 use ghost::{BringIn, Ghost};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -19,11 +16,56 @@ use std::fmt::Write as _;
 pub const RULES_LINES: usize = 30;
 pub const RULES_BYTES: usize = 2_000;
 
+/// The whole short form stays under this many bytes.
+pub const BYTES: usize = 1_500;
+/// A bring-in's first rules, in the short form: this many rule lines...
+pub const RULE_LINES: usize = 2;
+/// ...each cut to this many bytes.
+pub const LINE_BYTES: usize = 240;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Short {
+    /// The full item it stands for.
+    pub id: String,
+    pub text: String,
+}
+
+/// Each entry goes whole while it still fits under `BYTES`, so one long
+/// entry does not keep out the rest.
+pub fn short_form(shorts: &[Short]) -> Option<String> {
+    let mut out = format!("{TAG} still in force, as placed earlier in this session:\n");
+    let mut any = false;
+    for s in shorts {
+        if out.len() + s.text.len() > BYTES {
+            continue;
+        }
+        out.push_str(&s.text);
+        any = true;
+    }
+    any.then_some(out)
+}
+
+pub fn short_of(id: String, name: &str, rules: &str) -> Short {
+    let mut text = format!("- {}:\n", one_line(name, LINE_BYTES));
+    for line in first_rule_lines(rules) {
+        text.push_str(&format!("    {line}\n"));
+    }
+    Short { id, text }
+}
+
+/// A rule is a list item with its wrapped lines joined, or a paragraph.
+/// Headings, blank lines and fenced code are not rules.
+pub fn first_rule_lines(section: &str) -> Vec<String> {
+    markdown::blocks(section)
+        .into_iter()
+        .take(RULE_LINES)
+        .map(|r| clip(&r, LINE_BYTES))
+        .collect()
+}
+
 pub const PERSONA: &str = "reinforce.persona";
 pub const RECORD: &str = "reinforce.record";
 
-/// One essential: its full item, when there is one to send, and its short
-/// form, when it has one.
 #[derive(Debug, Clone)]
 pub struct Essential {
     pub full: Option<Item>,
@@ -34,18 +76,15 @@ pub struct Essential {
 pub struct Essentials<'a> {
     pub acting: Option<String>,
     pub all: Vec<Essential>,
-    /// The bring-ins that fit, in order.
     pub fits: Vec<&'a BringIn>,
-    /// Bring-ins that fit past the cap, best first: candidates to offer.
-    pub past_cap: Vec<&'a BringIn>,
-    /// Every bring-in that fits, sent or not.
-    pub matched: Vec<&'a BringIn>,
+    /// The bring-ins that nearly fit, best first: those that fit past the
+    /// cap, then those some words of the prompt are in.
+    pub near: Vec<&'a BringIn>,
 }
 
 impl<'a> Essentials<'a> {
-    /// The essentials of a turn on `prompt` at `here`. `told` says whether
-    /// the session was told an item before, so leaving a persona or a
-    /// record is said once, and only to a session that was told one.
+    /// `told` says whether the session was told an item before, so leaving
+    /// a persona or a record is said once, and only to a session told one.
     pub fn of(
         ghost: &'a Ghost,
         here: &Here,
@@ -80,6 +119,7 @@ impl<'a> Essentials<'a> {
             fits.push(b);
             all.push(fitting(b, rules));
         }
+        past_cap.extend(fit::near(ghost, prompt, &matched));
         Essentials {
             acting,
             all: all
@@ -87,17 +127,14 @@ impl<'a> Essentials<'a> {
                 .filter(|e| e.full.is_some() || e.short.is_some())
                 .collect(),
             fits,
-            past_cap,
-            matched,
+            near: past_cap,
         }
     }
 
-    /// The full items, in order.
     pub fn items(&self) -> Vec<Item> {
         self.all.iter().filter_map(|e| e.full.clone()).collect()
     }
 
-    /// The item ids of the fits.
     pub fn fit_ids(&self) -> BTreeSet<String> {
         self.fits.iter().map(|b| fit_id(&b.part, &b.name)).collect()
     }
@@ -140,9 +177,9 @@ fn persona(ghost: &Ghost, acting: Option<&str>, told: bool) -> Essential {
         .filter(|b| b.persona.as_deref() == Some(persona))
         .filter(|b| b.declaration().is_some_and(|d| d.scope == Scope::Session))
         .filter_map(|b| {
-            let l = crate::genome::line(b);
-            (!l.state.is_empty())
-                .then(|| one_line(&format!("{} ({})", l.name, l.state.join(", ")), FIELD_BYTES))
+            let state = crate::genome::state(b);
+            (!state.is_empty())
+                .then(|| one_line(&format!("{} ({})", b.name, state.join(", ")), FIELD_BYTES))
         })
         .take(10)
         .collect();
@@ -167,8 +204,8 @@ fn persona(ghost: &Ghost, acting: Option<&str>, told: bool) -> Essential {
     }
 }
 
-/// The work's record: goal, state and next. Where there is none, one line,
-/// and only to a session that was told one.
+/// Where there is no record, one line, and only to a session that was
+/// told one.
 fn work(record: Option<&record::Record>, told: bool) -> Essential {
     let Some(r) = record else {
         let full = told.then(|| Item {
@@ -203,8 +240,6 @@ fn work(record: Option<&record::Record>, told: bool) -> Essential {
     }
 }
 
-/// A fitting bring-in: its job and first rules in full, its name and first
-/// rule lines short.
 fn fitting(b: &BringIn, rules: Result<Option<String>, String>) -> Essential {
     let id = fit_id(&b.part, &b.name);
     let mut text = format!(
@@ -217,7 +252,7 @@ fn fitting(b: &BringIn, rules: Result<Option<String>, String>) -> Essential {
         text.push_str(r);
         text.push('\n');
     }
-    let short = reinforcement::bring_in(
+    let short = short_of(
         id.clone(),
         &b.name,
         rules.as_ref().ok().and_then(|r| r.as_deref()).unwrap_or(""),
@@ -236,12 +271,8 @@ fn fitting(b: &BringIn, rules: Result<Option<String>, String>) -> Essential {
     }
 }
 
-/// A bring-in's first rules, read from its unit through its `rules` pointer.
 pub fn rules_of(b: &BringIn) -> Result<Option<String>, String> {
-    let (Some(d), Some(unit)) = (
-        b.declaration(),
-        b.record.as_ref().and_then(|r| r.unit.as_ref()),
-    ) else {
+    let (Some(d), Some(unit)) = (b.declaration(), &b.unit) else {
         return Ok(None);
     };
     match &d.rules {
@@ -253,9 +284,8 @@ pub fn rules_of(b: &BringIn) -> Result<Option<String>, String> {
     }
 }
 
-/// A fit's item id: its part and name, or a hash of them when either is
-/// not plain enough or long enough to be an id as it is, so two names
-/// never share one.
+/// A hash stands in when the part or name is not plain or short enough to
+/// be an id as it is, so two names never share one.
 pub fn fit_id(part: &str, name: &str) -> String {
     part_id("fit", part, name)
 }
@@ -287,5 +317,63 @@ mod tests {
         let (a, b) = (fit_id("home", "a.b"), fit_id("home", "a-b"));
         assert!(a.starts_with("fit.") && a != b, "{a} {b}");
         assert!(delivery::check_id("item", &fit_id("p", &"x".repeat(200))).is_ok());
+    }
+
+    #[test]
+    fn the_first_two_rules_are_list_items_with_their_wrapped_lines_joined() {
+        let section = "## 0. Stop where you should\n\n- When the user names a checkpoint,\n  stop there.\n- Show the design first.\n- After 3 failed fixes, stop.\n";
+        assert_eq!(
+            first_rule_lines(section),
+            [
+                "When the user names a checkpoint, stop there.",
+                "Show the design first."
+            ]
+        );
+    }
+
+    #[test]
+    fn numbered_items_paragraphs_and_fences() {
+        let numbered = "## Rules\n\n1. Tag first.\n2) Then deploy.\n";
+        assert_eq!(first_rule_lines(numbered), ["Tag first.", "Then deploy."]);
+        let prose = "## Voice\n\nShort sentences,\ncommon words.\n\n```\nnot a rule\n```\n\nNo em dashes.\n";
+        assert_eq!(
+            first_rule_lines(prose),
+            ["Short sentences, common words.", "No em dashes."]
+        );
+        assert!(first_rule_lines("## Only a heading\n\n").is_empty());
+    }
+
+    #[test]
+    fn each_rule_line_and_the_whole_short_form_are_capped() {
+        let long = format!("- {}\n- b\n", "x".repeat(1_000));
+        let lines = first_rule_lines(&long);
+        assert!(lines[0].len() <= LINE_BYTES, "{}", lines[0].len());
+        let many: Vec<Short> = (0..20)
+            .map(|i| short_of(format!("fit.p.b{i}"), &format!("b{i}"), &long))
+            .collect();
+        let text = short_form(&many).unwrap();
+        assert!(text.len() <= BYTES, "{}", text.len());
+        assert!(text.contains("- b0:\n"));
+        assert!(!text.contains("- b19:\n"), "whole entries only, in order");
+        let huge = Short {
+            id: "reinforce.persona".into(),
+            text: "x".repeat(BYTES),
+        };
+        let text = short_form(&[huge, many[0].clone()]).unwrap();
+        assert!(text.contains("- b0:\n"), "an entry too long is passed over");
+    }
+
+    #[test]
+    fn nothing_to_say_is_no_short_form() {
+        assert_eq!(short_form(&[]), None);
+        let one = short_of(
+            "fit.p.deployer".into(),
+            "deployer",
+            "## Rules\n\nTAG FIRST\n",
+        );
+        assert_eq!(
+            short_form(&[one]).unwrap(),
+            format!("{TAG} still in force, as placed earlier in this session:\n- deployer:\n    TAG FIRST\n")
+        );
     }
 }

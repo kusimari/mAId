@@ -185,11 +185,7 @@ fn the_shipped_memory_declaration_names_its_package_store_and_index() {
     let keys: Vec<_> = d.config.keys().map(String::as_str).collect();
     assert_eq!(keys, ["index", "serve", "store"]);
     assert!(d.config.values().all(|k| !k.optional && !k.secret));
-    let state = d.state.unwrap();
-    assert_eq!(
-        (state.local, state.permanent.as_deref()),
-        (None, Some("store"))
-    );
+    assert_eq!(d.state.unwrap().permanent.as_deref(), Some("store"));
 }
 
 #[test]

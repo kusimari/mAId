@@ -1,14 +1,9 @@
-//! expression: what this turn needs, as the prefix in front of the prompt.
-//! Code gathers and the agent judges (D1): the essentials (acting persona,
-//! its memory, the work's record, the first rules of each bring-in that
-//! fits), and candidates that may bear on the turn for the model to open.
-//! Each is its own item so only what changed is sent, and the essentials go
-//! again in short once drifted (D2). Never the catalog. See the initiative
-//! spec `harness-core`, "The five entry points" and "Who does what".
+//! What this turn needs, as the prefix in front of the prompt: code gathers
+//! and the agent judges (D1). See the initiative spec `harness-core`, "The
+//! five entry points" and "Who does what".
 //!
 //!   prefix          the order, the framing line, the budget, placement
-//!   essentials      persona, record and fits, each with its full item and short entry
-//!   reinforcement   the short form's text: heading, first rule lines, byte cap
+//!   essentials      persona, record and fits, each with its full item and short form
 //!   drift           when the short form is due again
 //!   candidate       memories and near fits that may bear on the turn
 //!   select          the memory indexes and the `Selector`
@@ -24,7 +19,6 @@ pub mod fit;
 pub mod here;
 pub mod prefix;
 pub mod record;
-pub mod reinforcement;
 pub mod select;
 
 use crate::call::{Call, Carrier, Infusion, Item};
@@ -35,20 +29,15 @@ use crate::expression::here::Here;
 use anyhow::Result;
 
 /// What each item of the prefix begins with, so a reader (and the model)
-/// can tell the ghost's text from the person's. The lines under an item
-/// (a record's state, a candidate, a short-form entry) are its own.
+/// can tell the ghost's text from the person's.
 pub const TAG: &str = "[ghost-in-shell]";
 /// A record line or a memory's title and hook is cut to this.
 pub const FIELD_BYTES: usize = 300;
 
-/// The prefix for this turn: what changed of the essentials, their short
-/// form once drifted, and the candidates. Reads the call's prompt and
-/// folder.
 pub fn expression(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     let here = Here::at(call.at.cwd.as_deref());
-    let ghost = ctx.shell.ghost(here.cwd.as_deref())?;
+    let ghost = ctx.ghost(here.cwd.as_deref())?;
     let prompt = call.prompt.as_deref().unwrap_or_default();
-    // Whether this session was told the item before.
     let told = |id: &str| match (call.session.as_deref(), call.carrier, call.reset) {
         (Some(s), Carrier::Append, false) => Record::new(ctx.config.delivery())
             .sent_any(s, id)
@@ -56,25 +45,18 @@ pub fn expression(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
         _ => false,
     };
     let essentials = Essentials::of(&ghost, &here, prompt, &told);
-    let near: Vec<_> = essentials
-        .past_cap
-        .iter()
-        .copied()
-        .chain(fit::near(&ghost, prompt, &essentials.matched))
-        .collect();
     let net = Net {
         acting: essentials.acting.as_deref(),
         fits: &essentials.fits,
-        near: &near,
+        near: &essentials.near,
         widen: ctx.config.candidates,
     };
     let candidates = candidate::gather(&ghost, prompt, &net, &select::Lookup, &told);
     prefix::place(ctx, call, &essentials, &candidates)
 }
 
-/// `text` cut to at most `max` bytes at a character boundary, with control
-/// characters other than newlines and tabs dropped, since it comes from
-/// files the work owns and goes into a model's context.
+/// Control characters other than newlines and tabs are dropped, since the
+/// text comes from files the work owns and goes into a model's context.
 pub(crate) fn clip(text: &str, max: usize) -> String {
     let clean: String = text
         .chars()
@@ -90,8 +72,8 @@ pub(crate) fn clip(text: &str, max: usize) -> String {
     format!("{}...", &clean[..end])
 }
 
-/// `clip`, on one line: a field that must not start a line of its own,
-/// such as a candidate's, under a framing line saying what it is.
+/// For a field that must not start a line of its own, such as a
+/// candidate's under its framing line.
 pub(crate) fn one_line(text: &str, max: usize) -> String {
     clip(text, max).replace(['\n', '\r', '\t', '\u{2028}', '\u{2029}'], " ")
 }
@@ -100,20 +82,19 @@ pub(crate) fn one_line(text: &str, max: usize) -> String {
 pub(crate) mod tests {
     use super::*;
     use crate::call::Where;
-    use crate::expression::delivery::deliver_within;
+    use crate::expression::delivery::{claim, unheld, within};
     use crate::expression::essentials::{RULES_BYTES, RULES_LINES};
     use crate::expression::prefix::TURN_BYTES;
-    use crate::testing::{call, ctx};
+    use crate::testing::{call, ctx, memory};
+    use ghost::testing::{bound, Fixture};
     use serde_json::{json, Value};
     use std::fs;
     use std::path::Path;
     use tempfile::TempDir;
 
-    pub(crate) fn part(dir: &Path, name: &str, persona: &str, bring_ins: Value) {
-        let parts = dir.join("parts");
-        fs::create_dir_all(&parts).unwrap();
-        let v = json!({"format": 1, "part": name, "harnesses": {}, "persona": persona, "bring_ins": bring_ins});
-        fs::write(parts.join(format!("{name}.json")), v.to_string()).unwrap();
+    /// Part `name` with a memory of `persona` and nothing else.
+    pub(crate) fn part(dir: &Path, name: &str, persona: &str) {
+        Fixture::new(dir).server(name, &format!("{name}-memory"), memory(persona, "/s"));
     }
 
     /// A part with a turn skill `name` fitting the job `job`, whose rules
@@ -125,28 +106,24 @@ pub(crate) mod tests {
         skills: &[(&str, &str, &str)],
         memories: &str,
     ) {
-        let mut bring_ins = vec![];
+        let f = Fixture::new(dir);
         for (name, job, rule) in skills {
-            let unit = dir.join(format!("units/{part_name}/{name}/SKILL.md"));
+            let unit = dir.join(format!("skills/{part_name}/{name}/SKILL.md"));
             fs::create_dir_all(unit.parent().unwrap()).unwrap();
             fs::write(&unit, format!("---\nname: {name}\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: {name} work\n  ghost-in-shell.signals.jobs: {job}\n  ghost-in-shell.rules: SKILL.md#rules\n---\n## Rules\n\n{rule}\n\n## Other\n\nnot sent\n")).unwrap();
-            bring_ins.push(json!({"name": name, "unit": {"standard": "skill", "path": unit}}));
+            f.skill(part_name, name, &unit);
         }
         let store = dir.join(format!("{part_name}-store"));
         fs::create_dir_all(store.join("memory")).unwrap();
         fs::write(store.join("memory/MEMORY.md"), memories).unwrap();
-        let server = dir.join("server.json");
-        let decl = json!({"contract": 1, "scope": "session", "job": "memory",
+        let decl = json!({"contract": 1, "scope": "session", "job": "memory", "persona": persona,
             "config": {"store": {"about": "s"}, "index": {"about": "i"}},
-            "state": {"permanent": "store", "promote": "off"}});
-        fs::write(
-            &server,
-            json!({"name": "m", "_meta": {"ghost-in-shell": decl}}).to_string(),
-        )
-        .unwrap();
-        bring_ins.push(json!({"name": format!("{part_name}-memory"), "unit": {"standard": "mcp", "path": server},
-            "values": {"store": store, "index": "memory/MEMORY.md"}}));
-        part(dir, part_name, persona, Value::Array(bring_ins));
+            "state": {"permanent": "store"}});
+        f.server(
+            part_name,
+            &format!("{part_name}-memory"),
+            bound(decl, json!({"store": store, "index": "memory/MEMORY.md"})),
+        );
     }
 
     fn said(c: &Infusion, carrier: Carrier, prompt: &str) -> Vec<String> {
@@ -259,16 +236,7 @@ pub(crate) mod tests {
             "# Feature: hooks\n\n## Handoff\n\n- **Stage:** dev\n- **Ready for:** review\n",
         )
         .unwrap();
-        let unit = dir.path().join("units/kit/SKILL.md");
-        fs::create_dir_all(unit.parent().unwrap()).unwrap();
-        fs::write(&unit, "---\nname: kit\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: specs\n  ghost-in-shell.signals.files: specs/feature/*.md\n  ghost-in-shell.record: specs/feature/*.md#handoff\n---\n").unwrap();
-        let parts = dir.path().join("parts/home.json");
-        let mut v: Value = serde_json::from_str(&fs::read_to_string(&parts).unwrap()).unwrap();
-        v["bring_ins"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"name": "kit", "unit": {"standard": "skill", "path": unit}}));
-        fs::write(&parts, v.to_string()).unwrap();
+        Fixture::new(dir.path()).skill_with("home", "kit", "  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: specs\n  ghost-in-shell.signals.files: specs/feature/*.md\n  ghost-in-shell.record: specs/feature/*.md#handoff\n");
         let at = |cwd: &Path| Call {
             prompt: Some("go on".into()),
             at: Where {
@@ -288,7 +256,7 @@ pub(crate) mod tests {
             "{}",
             alone[0].text
         );
-        part(dir.path(), "job", "work", json!([]));
+        part(dir.path(), "job", "work");
         let c = ctx(dir.path());
         let at = |cwd: &Path| Call {
             prompt: Some("go on".into()),
@@ -342,17 +310,8 @@ pub(crate) mod tests {
     fn a_session_told_a_persona_and_never_a_record_is_never_told_none_here() {
         let dir = TempDir::new().unwrap();
         turn_part(dir.path(), "home", "personal", &[], "");
-        part(dir.path(), "job", "work", json!([]));
-        let unit = dir.path().join("units/garden/SKILL.md");
-        fs::create_dir_all(unit.parent().unwrap()).unwrap();
-        fs::write(&unit, "---\nname: garden\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: plan the beds\n  ghost-in-shell.signals.locations: garden-*\n---\n").unwrap();
-        let parts = dir.path().join("parts/home.json");
-        let mut v: Value = serde_json::from_str(&fs::read_to_string(&parts).unwrap()).unwrap();
-        v["bring_ins"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"name": "garden", "unit": {"standard": "skill", "path": unit}}));
-        fs::write(&parts, v.to_string()).unwrap();
+        part(dir.path(), "job", "work");
+        Fixture::new(dir.path()).skill_with("home", "garden", "  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: plan the beds\n  ghost-in-shell.signals.locations: garden-*\n");
         let garden = dir.path().join("garden-planner");
         fs::create_dir_all(&garden).unwrap();
         let c = ctx(dir.path());
@@ -436,14 +395,22 @@ pub(crate) mod tests {
             data: Value::Null,
         };
         let append = call(Some("s"), Carrier::Append, false);
-        let sent = deliver_within(&c, &append, vec![item("a")], 100).unwrap();
+        let deliver_within = |items: Vec<Item>| {
+            claim(
+                &c,
+                &append,
+                within(unheld(&c, &append, items).unwrap(), 100),
+            )
+            .unwrap()
+        };
+        let sent = deliver_within(vec![item("a")]);
         assert_eq!(sent.len(), 1);
-        let next = deliver_within(&c, &append, vec![item("a"), item("b")], 100).unwrap();
+        let next = deliver_within(vec![item("a"), item("b")]);
         let ids: Vec<&str> = next.iter().map(|i| i.id.as_str()).collect();
         assert_eq!(ids, ["b"], "the held item takes no budget");
-        let over = deliver_within(&c, &append, vec![item("c"), item("d")], 100).unwrap();
+        let over = deliver_within(vec![item("c"), item("d")]);
         assert_eq!(over.len(), 1, "the second is over the budget");
-        let later = deliver_within(&c, &append, vec![item("d")], 100).unwrap();
+        let later = deliver_within(vec![item("d")]);
         assert_eq!(later.len(), 1, "and was not recorded, so it comes later");
     }
     #[test]
@@ -486,7 +453,11 @@ pub(crate) mod tests {
             .filter(|i| i.id.starts_with("near."))
             .map(|i| i.text.as_str())
             .collect();
-        assert_eq!(near, ["- may apply: four (four work)\n"]);
+        assert_eq!(
+            near,
+            ["- may apply: two (two work)\n"],
+            "the cap keeps name order"
+        );
     }
 
     #[test]

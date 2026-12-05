@@ -528,26 +528,13 @@ still checks that folder's entries after the install records' (an old
 list whose name an install record has is not read). mAId's own
 `maid-harness.json` is taken as its record and removed on its next install.
 
-**The old name, for one release.** Before ghost-in-shell the concept's
-name was `my-harness`. For one release the ghost still reads a
-declaration under `my-harness` when its slot holds none under
-`ghost-in-shell` (in a skill, when only the old keys name a contract);
-`MY_HARNESS_STATE` and `MY_HARNESS_CANDIDATES` when the new variable is
-unset; and the state dir `my-harness`, where it is, while `ghost-in-shell`
-is not there and it holds more than plain's old `parts/`. The ghost never moves it, so a rollback to an older ghost
-sees the same state. `ghost status` and the genome's environment section
-name each one with what to rename it to, and `ghost-claude validate`
-refuses the old namespace, so nothing ships under it. The MCP server's
-name has no old-name path: a permission written for its old tool names
-(`mcp__plugin_ghost_my-harness__*`) asks again until rewritten. The code is `ghost::old_name`; backlog `drop-my-harness-compat`
-removes it.
-
 **What the ghost reads.** The ghost builds itself from what is installed in
 the shell, however it got there (plain, another installer, by hand), never
 from an installer's record. `ghost::installed::Installed` is what it needs
-of a shell: the units it has (skills, agents, MCP servers, plugins and the
-skills in them), where each unit's files are, whether it is enabled, and
-how each MCP server is registered. `shell/claude`'s `installed.rs`
+of a shell, read once per call (`Installed::read`): the units it has
+(skills, agents, MCP servers, plugins and the skills in them), where each
+unit's files are, whether it is enabled, how each MCP server is
+registered, and each record whose shape is not understood. `shell/claude`'s `installed.rs`
 implements it from Claude Code's own records under the resolved config
 dir, as Claude Code 2.1.319 writes them:
 
@@ -623,10 +610,8 @@ ignores it:
   `ghost-in-shell.signals.<outcomes|jobs|states|locations|files>` (comma
   lists), `ghost-in-shell.rules`, `ghost-in-shell.package`,
   `ghost-in-shell.config.<key>` (its description, after optional `[secret]`
-  and `[optional]` markers), `ghost-in-shell.state.local`,
-  `ghost-in-shell.state.permanent` (each a config key),
-  `ghost-in-shell.state.promote` (`auto`, `propose` or `off`),
-  `ghost-in-shell.requires` (commands, a comma list), `ghost-in-shell.record`
+  and `[optional]` markers), `ghost-in-shell.state.permanent` (the config
+  key of a memory's store), `ghost-in-shell.requires` (commands, a comma list), `ghost-in-shell.record`
   (pointers, a comma list), `ghost-in-shell.bind.<key>` (where a config key's
   value comes from), `ghost-in-shell.persona`, `ghost-in-shell.writes` (tool
   names, a comma list), `ghost-in-shell.delete` and
@@ -634,7 +619,7 @@ ignores it:
 - a plugin manifest: `extensions["ghost-in-shell"]`, and an MCP server's
   `server.json`: `_meta["ghost-in-shell"]`, each the same fields as one JSON
   object (lists as arrays; `config` as `{ "<key>": { "about", "secret",
-  "optional", "bind" } }`; `state` as `{ "local", "permanent", "promote" }`;
+  "optional", "bind" } }`; `state` as `{ "permanent" }`;
   `contract` a number). A plugin's own declaration may give `name`, the
   bring-in's name where the plugin's is not it.
 
@@ -685,7 +670,9 @@ own plugin (`extensions["ghost-in-shell"]` in
 `ghost-in-shell/shell/claude/plugin/.claude-plugin/plugin.json`), whose hooks
 are the core's carriers, with `name` `claude-adapter` and mAId's
 `repository`; own, in mAId's part (`[personal, own]`) while
-`ghost@ghost-in-shell` is enabled. `claude plugin validate` warns on
+`ghost@ghost-in-shell` is enabled. The adapter names itself to the ghost
+(`Installed::adapter`), and a change to the harness is proposed on its
+source. `claude plugin validate` warns on
 `extensions` there, and `--strict` would refuse it; mAId's own plugin
 carries none and passes `--strict`. Status needs no bring-in of its own: it is the
 genome's environment section.
@@ -817,7 +804,9 @@ the session and prints nothing (its input's own `reason` is recorded as
 `end`). `ghost-claude mcp --session-env
 CLAUDE_CODE_SESSION_ID` serves the on-demand carrier: resource
 `ghost-in-shell://genome`, prompt `genome`, tool `expression` (a folder under
-the server's own, else its own). Claude Code places
+the server's own, else its own), through the MCP SDK (`rmcp`): a client
+initializes first, as the protocol asks, and a line that is not JSON is
+ignored. Claude Code places
 a hook's `additionalContext` whole up to 10,000 characters, past that a
 2 KB preview and a file; expression stays under it, and the genome, a few
 lines per part and bring-in, is not cut, so a ghost of many parts would
@@ -847,7 +836,7 @@ format is Claude Code's own.
 
 **Adaptation.** `ghost-claude adaptation` takes three inputs:
 none gives the **reflector's brief** (the experience, every bring-in it
-may change with its persona, tenure, route and tiers, and what the
+may change with its persona, tenure, route and memory, and what the
 session already decided); the reflector's findings give the **decision
 batch**; the person's decisions (`"ok"`, `"none"`, or per item, a
 persona for an item that asks) are applied. The reflector is the
@@ -869,9 +858,12 @@ judges what went there. The batch lists
 every memory this session saved in a persona's memory, numbered before
 the decisions: a call that did not fail to a tool its declaration names in
 `writes`, in the session or a sub-session, on a memory bring-in's server
-(`mcp__<name>__<tool>`, or a plugin's `mcp__plugin_<p>_<name>__<tool>`),
-whose file is in that store now (`adaptation/save.rs`); Claude Code's own
-`Edit`, `MultiEdit` or `Write` on a file the memory serves counts too
+(the session source names each call's MCP server; Claude Code's
+`mcp__<name>__<tool>`, or a plugin's `mcp__plugin_<p>_<name>__<tool>`, is
+read in `shell/claude/src/transcript.rs`), whose file is in that store now
+(`adaptation/save.rs`); the shell's own file writes (Claude Code's `Edit`,
+`MultiEdit` or `Write`, named by the session source) on a file the memory
+serves count too
 (never as made by the session; a Bash write is not seen, backlog
 `held-saves-file-writes`). Each line has its memory and persona, its text
 as the call wrote it (a memory tagged `metadata.bring-in` with a declared
@@ -939,15 +931,13 @@ batch. "skip" leaves the session out with nothing applied, and
 `{"dismiss": "all" | [<session>, ...]}` does the same for sessions
 waiting to be reflected on: their marks stop waiting and the ledger
 records them as dismissed. Once a batch is decided or dismissed, its
-`briefed/` copy is deleted; the capped experience stays. An entry
-already in either tier is listed `already in <tier>`, with no action. Each undecided item is one file
+`briefed/` copy is deleted; the capped experience stays. A memory
+already in the index is listed `already in <store key>`, with no action. Each undecided item is one file
 under `<state>/pending/`, which is the genome's pending count; an item
 that fails to apply stays, with why. A new file the core writes is
 `0600`.
 
-A tier file is markdown: an entry
-is `- <date> · <entry>` and a `source:` line under its first `## `
-heading, newest first; a new file gets `## <Key> rules`. The **ledger**
+The **ledger**
 (`<state>/ledger.jsonl`) keeps what each reflection saw (friction by
 tool, corrections by thing; a session's last reflection counts) and each
 decision, each dismissal, each reflection's saves and each save removed;
@@ -1160,8 +1150,8 @@ server's declaration in this repo lives at
 `share/maid/servers/`: scope `session`, package `pensieve`, config `store`
 (the store), `index` (the memory index, relative to `store`) and `serve`
 (the command that serves the store over MCP stdio, a JSON array), and
-`store` as its permanent tier with promote `off`, since persona memories
-are habits, written directly. Install records it while the server is
+`store` as its permanent tier, since persona memories are habits, written
+directly. Install records it while the server is
 registered: unit that manifest, values `store` (the store path),
 `index` (`memory/MEMORY.md`, pensieve's layout) and `serve` (the profile's
 `bin/pensieve --store <store>`, as registered on claude), tenure own, and source
@@ -1185,9 +1175,13 @@ does no git, so a habit reaches another environment when the person syncs
 the store.
 
 **The memory index, as a reader such as the selector takes it.** A
-bring-in whose declaration has a `state.permanent` key and a config key
-`index` has a memory index at that tier's bound location joined with the
-bound `index`, which is relative and never leaves the location. A reader
+memory bring-in is one whose declaration has a `state.permanent` key, its
+store (`ghost::memory`). Its config key `index` is optional: when bound,
+its memory index is at the store joined with the bound `index`, which is
+relative and never leaves the store; the memory then gets candidates, and
+without one it gets none and is still ready and still works (habits are
+written to it; its saves are not found, since the dir its server serves is
+the index's). A reader
 takes the path from those values, never a literal. The index is markdown,
 one memory per line, `- [Title](file.md) - hook`, each file relative to
 the index's dir; each memory file has frontmatter `name`, `description`
@@ -1195,8 +1189,7 @@ and `metadata.type` (`user`, `feedback`, `project` or `reference`), then
 its body (Claude Code's auto-memory format). A memory a bring-in saved
 for itself also carries `metadata.bring-in: <its name>`, and its body is
 the rule (Adaptation, "Saved in memory"). The memory's persona is the
-one its declaration names (`persona`). A bring-in with no `index` key
-has no index in this shape.
+one its declaration names (`persona`).
 
 **Claude's own automatic memory is turned off** by a part whose server is
 registered, so saves go to a server and not to Claude's memory dir: user
@@ -1227,10 +1220,13 @@ codex, kiro-cli and agy reach the same servers by registration, later.
      only where version matters. -->
 
 - **Runtime:** Rust (cargo workspace) + Just for the verb
-  surface. The workspace members are `ghost-in-shell/ghost`,
+  surface. The workspace members are `ghost-in-shell/ghost` (it reads
+  markdown with `pulldown-cmark` and stamps dates with `jiff`),
   `ghost-in-shell/infusion` (it matches turn-fit globs with `globset`, the
-  matcher ripgrep uses), `ghost-in-shell/shell/claude` (which builds the
-  installed `ghost-claude` and stages the ghost's package),
+  matcher ripgrep uses, writes a memory through its server with `rmcp`, the
+  official MCP SDK, and writes its own files whole with `tempfile`),
+  `ghost-in-shell/shell/claude` (which builds the installed `ghost-claude`,
+  serves its on-demand carrier with `rmcp`, and stages the ghost's package),
   `ghost-in-shell/tests`, `plain` (it hashes a package's content with
   `sha2`) and `kaimux/`.
 - **Isolation:** one flake, two outputs. `devShells.default`
@@ -1391,18 +1387,19 @@ mAId/
 │   │   ├── src/contract.rs the bring-in contract, read from each standard's slot
 │   │   ├── src/installed.rs  `Installed`: what a shell has, where, enabled, registered
 │   │   ├── src/parts.rs    each repo's persona and bring-ins, found in what is installed
-│   │   ├── src/old_name.rs the old name, `my-harness`, read for one release
 │   │   ├── src/binding.rs  a declared config key's value, from how the shell registered the unit
 │   │   ├── src/ghost.rs    fusion: `Ghost::from(&dyn Installed)`
+│   │   ├── src/markdown.rs a heading's section, a file's title, a section's blocks
+│   │   ├── src/memory.rs   a memory bring-in: its store, its index and their files
 │   │   ├── src/environment.rs  each bring-in ready or not here; the PATH rule
+│   │   ├── src/testing.rs  fixture units for other crates' tests (feature `testing`)
 │   │   └── src/time.rs     UTC stamps
 │   ├── infusion/           crate `infusion`: the five entry points, one file each. Knows no shell
 │   │   ├── src/call.rs     the call every carrier makes, and the items it answers with
 │   │   ├── src/genome.rs   who the session is, at its start
 │   │   ├── src/expression.rs   what this turn needs; with its own supporting code:
 │   │   │   ├── prefix.rs   the prefix: order, framing line, budget, placement
-│   │   │   ├── essentials.rs  persona, record and fits, each with its full item and short entry
-│   │   │   ├── reinforcement.rs  the short form's text: heading, first rule lines, byte cap
+│   │   │   ├── essentials.rs  persona, record and fits, each with its full item and short form
 │   │   │   ├── drift.rs    when the short form is due again
 │   │   │   ├── candidate.rs  memories and near fits that may bear on the turn
 │   │   │   ├── delivery.rs the delivery record per session
@@ -1411,9 +1408,13 @@ mAId/
 │   │   │   ├── record.rs   the work's own record a turn bring-in points at
 │   │   │   └── here.rs     where a session is: folder, repo root, branch, globs
 │   │   ├── src/experience.rs   a session as said, told, did, touched, friction
-│   │   │   └── source.rs   session sources: the traits a shell's own sources fill
+│   │   │   └── source.rs   the session source: the trait a shell's own source fills
 │   │   ├── src/sleep.rs    sleep marks: sessions waiting to be reflected on
-│   │   ├── src/adaptation.rs   findings, the guards, the decision batch, the routes
+│   │   ├── src/adaptation.rs   the entry point: the brief, the batch, the decisions
+│   │   │   ├── finding.rs  a finding and the guards it passes
+│   │   │   ├── route.rs    where a finding goes on the ghost, and how it is applied
+│   │   │   ├── batch.rs    the pending items, the batch text, the person's answers
+│   │   │   ├── apply.rs    an accepted item written: a habit, a proposal, a note
 │   │   │   ├── save.rs     what a session saved in memory, numbered and kept per session
 │   │   │   ├── save_origin.rs  where a save came from: the person, the agent, a tool
 │   │   │   ├── removal.rs  a save or memory removed through the memory's declared delete
@@ -2107,9 +2108,9 @@ named here is defined under Architecture, "My harness".
    declares `persona` (the persona's name), names its memory package in
    `package`, and binds `store` (the persona's own store, a git checkout the
    person owns; a private one for anything that names work), `index`
-   (`<dir>/<file>` relative to `store`) and `serve` (the command that serves
+   (optional, `<dir>/<file>` relative to `store`, for candidates) and `serve` (the command that serves
    the store over MCP stdio, `bind: command`), with `state`
-   `{"permanent": "store", "promote": "off"}`. Its `server.json` ships in
+   `{"permanent": "store"}`. Its `server.json` ships in
    the part's plugin at `servers/<registered name>/server.json`. Register
    the server with each shell yourself (on Claude Code, `claude mcp add -s
    user <name> -- <command>`). A persona with two memories, or none, gets

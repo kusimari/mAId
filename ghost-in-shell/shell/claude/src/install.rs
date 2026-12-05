@@ -1,9 +1,6 @@
-//! The ghost's install: it validates its declarations, builds its own
-//! profile, reuses plain's install or runs it from this checkout, then
-//! places its plugin with Claude Code's own commands and writes its own
-//! install record. The record is the installer's, for its uninstall and
-//! status; the ghost's sessions never read it. See the initiative spec
-//! `harness-core`, "Plain, then the ghost".
+//! The ghost's install: its profile built, plain reused or installed, its plugin
+//! placed, and a record only its uninstall and status read, never its sessions.
+//! See the initiative spec `harness-core`, "Plain, then the ghost".
 
 use crate::installed::Claude;
 use crate::package::{self, MARKETPLACE, MARKETPLACE_DIR, PLUGIN_ID};
@@ -18,7 +15,6 @@ use plain::shared::Agent;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// What the ghost says of mAId's plugin turned off.
 pub const DISABLED: &str = "mAId's plugin is disabled; its skills are off";
 
 /// The ghost's install record's package name.
@@ -32,15 +28,12 @@ pub const NEEDS: &[&str] = &[
     "share/ghost/marketplace/plugins/ghost/.claude-plugin/plugin.json",
 ];
 
-/// Where the ghost's install reads and writes, from the environment.
 pub struct Setup {
     /// The checkout it installs from.
     pub root: PathBuf,
     pub profile: PathBuf,
     pub claude: ConfigDir,
-    /// The install-records folder.
     pub records: PathBuf,
-    /// Where the ghost keeps its own things.
     pub config: ghost::config::Config,
     /// This executable, staged into a profile without nix.
     pub exe: PathBuf,
@@ -95,11 +88,7 @@ impl Setup {
     }
 
     pub fn installed(&self) -> Claude {
-        Claude {
-            config: Some(self.claude.clone()),
-            cache: None,
-            vars: None,
-        }
+        Claude::at(self.claude.clone())
     }
 
     pub fn cli(&self) -> Cli {
@@ -110,13 +99,11 @@ impl Setup {
     }
 }
 
-/// Every declaration the ghost will read, and its own skill's standard.
 pub fn validate(s: &Setup) -> Result<()> {
     crate::validate::cmd(&[s.resources()])?;
     validate_plugin(s)
 }
 
-/// The ghost's own plugin: its declarations, and its skill's standard.
 pub fn validate_plugin(s: &Setup) -> Result<()> {
     crate::validate::cmd(&[s.plugin()])?;
     plain::validate::check_content(&[s.plugin()])
@@ -124,26 +111,34 @@ pub fn validate_plugin(s: &Setup) -> Result<()> {
     Ok(())
 }
 
-/// The version of mAId's plugin plain's install would put in place from
-/// this checkout: the revision the reuse check wants. With nix that is the
-/// flake's package, which sees tracked files only; without, the working
-/// tree staged as plain stages it.
-pub fn this_checkouts_plain(s: &Setup) -> Result<String> {
+/// None without nix.
+fn nix_build(s: &Setup, attr: &str) -> Result<Option<PathBuf>> {
     let Some(nix) = plain::shared::find_on(s.path.as_deref(), "nix") else {
-        let dir = tempfile::TempDir::new()?;
-        return plain::stage::plain(&s.resources(), &dir.path().join("out"), &[]);
+        return Ok(None);
     };
     let out = std::process::Command::new(nix)
         .args(["build", "--no-link", "--print-out-paths"])
-        .arg(format!("{}#default", s.root.display()))
+        .arg(format!("{}#{attr}", s.root.display()))
         .output()?;
     if !out.status.success() {
         bail!(
-            "cannot build this checkout's plain package: {}",
+            "cannot build this checkout's {attr} package: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    let built = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    Ok(Some(PathBuf::from(
+        String::from_utf8_lossy(&out.stdout).trim(),
+    )))
+}
+
+/// The revision the reuse check wants. With nix that is the flake's package,
+/// which sees tracked files only; without, the working tree staged as plain
+/// stages it.
+pub fn this_checkouts_plain(s: &Setup) -> Result<String> {
+    let Some(built) = nix_build(s, "default")? else {
+        let dir = tempfile::TempDir::new()?;
+        return plain::stage::plain(&s.resources(), &dir.path().join("out"), &[]);
+    };
     let manifest = built
         .join(plain::stage::PLUGIN)
         .join(".claude-plugin/plugin.json");
@@ -154,25 +149,11 @@ pub fn this_checkouts_plain(s: &Setup) -> Result<String> {
         .ok_or_else(|| anyhow!("{} names no version", manifest.display()))
 }
 
-/// The version of the ghost's plugin install would put in the profile: with
-/// nix the flake's `ghost` package's, without it this checkout's plugin
-/// staged for the profile's path, in a temp dir.
 pub fn this_checkouts_ghost(s: &Setup) -> Result<String> {
-    let Some(nix) = plain::shared::find_on(s.path.as_deref(), "nix") else {
+    let Some(built) = nix_build(s, "ghost")? else {
         let dir = tempfile::TempDir::new()?;
         return package::stage(&s.plugin(), &s.exe, &dir.path().join("out"), &s.profile);
     };
-    let out = std::process::Command::new(nix)
-        .args(["build", "--no-link", "--print-out-paths"])
-        .arg(format!("{}#ghost", s.root.display()))
-        .output()?;
-    if !out.status.success() {
-        bail!(
-            "cannot build this checkout's ghost package: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let built = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
     package::version_in(&built).ok_or_else(|| anyhow!("no ghost plugin in {}", built.display()))
 }
 
@@ -186,7 +167,6 @@ fn plain_env() -> Result<()> {
     Ok(())
 }
 
-/// `ghost-claude install`.
 pub fn install(s: &Setup) -> Result<u8> {
     validate(s)?;
     plain_env()?;
@@ -196,17 +176,14 @@ pub fn install(s: &Setup) -> Result<u8> {
     println!("{}", s.profile().status());
     let want = this_checkouts_plain(s)?;
     let mut rc = 0;
-    let plain_at = match reuse::check(&s.installed(), &want)? {
-        Reuse::Reused(v) => {
-            println!("plain    reused: mAId's plugin is this checkout's ({v})");
-            v
-        }
-        Reuse::Disabled(v) => {
-            println!("plain    {DISABLED}; reused as it is, not re-enabled ({v})");
-            v
-        }
-        Reuse::Install(why) => {
-            println!("plain    {why}; installing the resources from this checkout");
+    let reuse = reuse::check(&s.installed(), &want)?;
+    println!(
+        "plain    {}",
+        reuse.said("installing the resources from this checkout")
+    );
+    let plain_at = match reuse {
+        Reuse::Reused(v) | Reuse::Disabled(v) => v,
+        Reuse::Install(_) => {
             rc = plain::install::all(&s.root, None)?;
             // What is live now, not what was wanted, so the record and the
             // warning name what Claude Code has.
@@ -220,12 +197,10 @@ pub fn install(s: &Setup) -> Result<u8> {
     Ok(rc)
 }
 
-/// `ghost-claude install --dry-run`: what install would do and where, with
-/// nothing written to HOME, the profiles, Claude Code or the records. It
-/// reads Claude Code's records and never runs `claude`, so it refuses what
-/// install refuses as far as those records show. To learn the packages'
-/// versions it builds them as install does: with nix into the nix store,
-/// without it into temp dirs it removes.
+/// Nothing is written to HOME, the profiles, Claude Code or the records. It
+/// never runs `claude`, so it refuses what install refuses only as far as
+/// Claude Code's records show. It builds the packages as install does, to
+/// learn their versions.
 pub fn dry_run(s: &Setup) -> Result<u8> {
     validate(s)?;
     plain_env()?;
@@ -246,21 +221,16 @@ pub fn dry_run(s: &Setup) -> Result<u8> {
     };
     say("profile", format!("{}: {profile}", s.profile.display()));
     let want = this_checkouts_plain(s)?;
-    let plain = match reuse::check(&s.installed(), &want)? {
-        Reuse::Reused(v) => format!("reused: mAId's plugin is this checkout's ({v})"),
-        Reuse::Disabled(v) => format!("{DISABLED}; reused as it is, not re-enabled ({v})"),
-        Reuse::Install(why) => {
-            let every: Vec<&str> = Agent::ALL.iter().map(|a| a.name()).collect();
-            format!(
-                "{why}; would install plain from this checkout for every agent ({}): its profile, each agent where plain's own install puts it, and the browser server",
-                every.join(", ")
-            )
-        }
-    };
-    say("plain", plain);
+    let every: Vec<&str> = Agent::ALL.iter().map(|a| a.name()).collect();
+    let install = format!(
+        "would install plain from this checkout for every agent ({}): its profile, each agent where plain's own install puts it, and the browser server",
+        every.join(", ")
+    );
+    say("plain", reuse::check(&s.installed(), &want)?.said(&install));
     let now = s
         .installed()
-        .units(None)?
+        .read(None)?
+        .units
         .into_iter()
         .find(|u| u.kind == Kind::Plugin && u.name == PLUGIN_ID)
         .map_or("not installed".into(), |u| {
@@ -287,8 +257,6 @@ pub fn dry_run(s: &Setup) -> Result<u8> {
     Ok(0)
 }
 
-/// Bring Claude Code to the ghost's plugin in its profile, and read back
-/// that it is listed at the profile's version.
 pub fn place(s: &Setup) -> Result<()> {
     let want = package::version_in(&s.profile)
         .ok_or_else(|| anyhow!("no ghost plugin in {}", s.profile.display()))?;
@@ -318,7 +286,6 @@ pub fn place(s: &Setup) -> Result<()> {
     }
 }
 
-/// Refuse a marketplace named `ghost-in-shell` that someone else added.
 fn foreign_marketplace(s: &Setup) -> Result<()> {
     not_foreign(s.cli().marketplace(MARKETPLACE)?)
 }
@@ -333,8 +300,7 @@ fn not_foreign(registered: Option<PathBuf>) -> Result<()> {
     }
 }
 
-/// Where Claude Code's own record of its marketplaces puts the ghost's,
-/// read from the file, for a dry run that must not run `claude`.
+/// Read from Claude Code's own file, for a dry run that must not run `claude`.
 fn recorded_marketplace(s: &Setup) -> Option<PathBuf> {
     let file = s.claude.dir().join("plugins/known_marketplaces.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
@@ -351,8 +317,6 @@ pub fn is_ghosts(at: &Path) -> bool {
     at.ends_with(MARKETPLACE_DIR)
 }
 
-/// The ghost's own record: its marketplace and plugin (with the version of
-/// mAId's plugin it was installed with), its profile, this checkout.
 pub fn write_record(s: &Setup, plain_at: &str) -> Result<()> {
     let own = s.record();
     let mut plugin = Item::placed(What::Plugin, PLUGIN_ID);
@@ -377,8 +341,6 @@ pub fn write_record(s: &Setup, plain_at: &str) -> Result<()> {
     )
 }
 
-/// The version of mAId's plugin the record says the ghost was installed
-/// with.
 pub fn installed_with(s: &Setup) -> Result<Option<String>> {
     Ok(record::placed(&s.record(), Agent::Claude)?
         .into_iter()
@@ -386,8 +348,7 @@ pub fn installed_with(s: &Setup) -> Result<Option<String>> {
         .and_then(|i| i.values.get(WITH_PLAIN).cloned()))
 }
 
-/// The warning when the live mAId plugin is not the one the ghost was
-/// installed with: it never refuses, and sessions keep working.
+/// A warning only: it never refuses, and sessions keep working.
 pub fn revision_warning(s: &Setup) -> Result<Option<String>> {
     let live = reuse::plain_plugin(&s.installed())?.and_then(|u| reuse::version_of(&u));
     let with = installed_with(s)?;
@@ -416,7 +377,6 @@ mod tests {
             config: ghost::config::Config {
                 state: dir.join("state"),
                 candidates: true,
-                old_names: vec![],
             },
             exe: dir.join("exe"),
             path: None,

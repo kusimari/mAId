@@ -1,22 +1,6 @@
-//! shell-claude — the ghost in Claude Code: it wires `ghost` and
-//! `infusion` into this one shell and knows everything about it. The
-//! binary (`src/main.rs`) is the CLI every carrier calls; the Claude
-//! plugin the ghost installs is `plugin/`. See the initiative spec
-//! `harness-core`, "System design" and "On Claude Code".
-//!
-//!   installed    what Claude Code has installed, from its own records, cached
-//!   hook         Claude's hook and CLI input, as the call infusion takes
-//!   transcript   Claude's transcripts, located and packed: its session source
-//!   mcp          the on-demand carrier: an MCP server over the entry points
-//!   package      the ghost's package: its plugin and executable, into a prefix
-//!   reuse        the reuse check: mAId's units in Claude Code, this checkout's or not
-//!   install      the ghost's install: profile, reuse or install plain, plugin, record
-//!   plugins      Claude Code's own plugin commands, as the install runs them
-//!   switch       on and off, at a scope
-//!   status       ghost status: each bring-in as the ghost sees it
-//!   uninstall    remove what its record names, its profile, the adapter's cache
-//!   rollback     its profile one generation back, its plugin updated
-//!   validate     every `ghost-in-shell` declaration it will read, before an install
+//! The ghost in Claude Code: it wires `ghost` and `infusion` into this one
+//! shell. See the initiative spec `harness-core`, "System design" and
+//! "On Claude Code".
 
 pub mod hook;
 pub mod install;

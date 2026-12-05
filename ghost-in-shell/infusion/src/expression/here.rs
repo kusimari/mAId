@@ -1,12 +1,10 @@
-//! Where a session is: its folder, the repo root above it, the branch, and
-//! the files under the root a glob names. Read from the file system only,
-//! with no command run, and bounded, since it runs on every prompt.
+//! Where a session is: its folder, repo root, branch, and the files a glob
+//! names. Read from the file system only and bounded, since it runs on every prompt.
 
 use globset::{Glob, GlobMatcher};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-/// How deep and how wide a walk for a glob goes.
 const DEPTH: usize = 4;
 const ENTRIES: usize = 2_000;
 
@@ -43,7 +41,6 @@ impl Here {
             return Ok(vec![]);
         };
         let m = matcher(pattern)?;
-        // Walk only from the pattern's literal folders.
         let prefix: PathBuf = rel
             .components()
             .take_while(|c| {

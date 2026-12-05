@@ -1,22 +1,92 @@
-//! Writing a persona's memory through its own server: the core starts the
-//! command the part binds as `serve`, speaks MCP over stdio (one JSON-RPC
-//! message per line), calls the memory tool, and stops it. The server owns
-//! where and how the store holds a memory, so the store is left exactly as
-//! the server's own write leaves it.
+//! Writing a persona's memory through its own server, over MCP on stdio.
+//! The server owns how the store holds a memory, so the store is left
+//! exactly as its own write leaves it.
 
 use anyhow::{anyhow, bail, Context, Result};
+use rmcp::model::{
+    CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, ProtocolVersion,
+};
+use rmcp::service::RunningService;
+use rmcp::transport::TokioChildProcess;
+use rmcp::{RoleClient, ServiceError, ServiceExt};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+pub use ghost::memory::ROOT;
 
 /// How long a server gets to answer every call before it is stopped.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The root path of the memory tool's commands (`memory_create`, ...),
-/// which pensieve serves the store's memory dir under.
-pub const ROOT: &str = "/memories";
+/// One memory tool call: its name and arguments.
+pub type ToolCall = (String, Value);
+
+/// A frontmatter value as a double-quoted scalar, which a JSON string is.
+fn yaml(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// The memory file goes before its index line: an index line without its
+/// file would point at nothing.
+pub fn create(
+    index: Option<&Path>,
+    slug: &str,
+    title: &str,
+    kind: &str,
+    hook: &str,
+    body: &str,
+) -> Result<Vec<ToolCall>> {
+    let text = format!(
+        "---\nname: {}\ndescription: {}\nmetadata:\n  type: {kind}\n---\n\n{body}\n",
+        yaml(title),
+        yaml(hook)
+    );
+    let mut calls = vec![(
+        "memory_create".to_string(),
+        json!({"path": format!("{ROOT}/{slug}.md"), "file_text": text}),
+    )];
+    let Some(index) = index else {
+        return Ok(calls);
+    };
+    let path = format!(
+        "{ROOT}/{}",
+        index
+            .file_name()
+            .map_or("MEMORY.md".into(), |n| n.to_string_lossy())
+    );
+    let line = format!("- [{title}]({slug}.md) - {hook}");
+    calls.push(match fs::read_to_string(index) {
+        Ok(t) => {
+            let at = match t.is_empty() {
+                true => 0,
+                false => t.trim_end_matches('\n').split('\n').count(),
+            };
+            (
+                "memory_insert".into(),
+                json!({"path": path, "insert_line": at, "insert_text": line}),
+            )
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (
+            "memory_create".into(),
+            json!({"path": path, "file_text": format!("{line}\n")}),
+        ),
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", index.display())),
+    });
+    Ok(calls)
+}
+
+pub fn run(serve: &str, calls: &[ToolCall]) -> Result<()> {
+    let errors: Vec<String> = call(&argv(serve)?, calls)?
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
+    match errors.is_empty() {
+        true => Ok(()),
+        false => bail!("the memory server said: {}", errors.join("; ")),
+    }
+}
 
 /// The `serve` value: a JSON array of strings, the command and its
 /// arguments.
@@ -29,140 +99,103 @@ pub fn argv(serve: &str) -> Result<Vec<String>> {
     }
 }
 
-/// Call each tool in order, in one run of the server, waiting for each
-/// answer before the next request and stopping at the first that fails:
-/// a later call (an index line) must not run when the one before it (the
-/// memory it points at) did not. Answers the text of each call made, the
-/// last one an error when one failed.
+/// One run of the server, each answer awaited before the next request,
+/// stopping at the first that fails: a later call (an index line) must not
+/// run when the one before it (the memory it points at) did not.
 ///
-/// `serve` is the command Claude Code registered for the memory server at
-/// the user's scope, which the core runs as Claude Code would, with the
-/// core's environment.
-pub fn call(argv: &[String], calls: &[(&str, Value)]) -> Result<Vec<Result<String, String>>> {
+/// `argv` is the command the shell registered for the memory server, run
+/// as the shell would, with the core's environment.
+pub fn call(argv: &[String], calls: &[ToolCall]) -> Result<Vec<Result<String, String>>> {
     let (cmd, args) = argv
         .split_first()
         .ok_or_else(|| anyhow!("serve is empty"))?;
-    let mut child = spawn(cmd, args).with_context(|| format!("cannot start {cmd}"))?;
-    let mut stdin = child.stdin.take().expect("piped");
-    let stdout = child.stdout.take().expect("piped");
-    let mut stderr = child.stderr.take().expect("piped");
-    let (tx, rx) = mpsc::channel::<String>();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let errs = std::thread::spawn(move || {
-        let mut out = String::new();
-        let _ = stderr.read_to_string(&mut out);
-        out
-    });
-    let deadline = Instant::now() + TIMEOUT;
-    // One request, then lines until its answer; `None` when the server
-    // ended or ran out of time first.
-    let ask = |stdin: &mut std::process::ChildStdin, id: usize, msg: Value| -> Option<Value> {
-        writeln!(stdin, "{msg}").ok()?;
-        loop {
-            let left = deadline.checked_duration_since(Instant::now())?;
-            let line = match rx.recv_timeout(left) {
-                Ok(l) => l,
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return None,
-            };
-            let Ok(v) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            if v["id"].as_u64() == Some(id as u64) {
-                return Some(v);
-            }
-        }
-    };
-    let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
-        "protocolVersion": "2025-06-18", "capabilities": {},
-        "clientInfo": {"name": "ghost-claude", "version": env!("CARGO_PKG_VERSION")}}});
-    let mut answers = vec![];
-    let ready = ask(&mut stdin, 0, init).is_some_and(|v| v["error"].is_null());
-    if ready {
-        let _ = writeln!(
-            stdin,
-            "{}",
-            json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        );
-        for (i, (name, arguments)) in calls.iter().enumerate() {
-            let msg = json!({"jsonrpc": "2.0", "id": i + 1, "method": "tools/call",
-                "params": {"name": name, "arguments": arguments}});
-            let answer = match ask(&mut stdin, i + 1, msg) {
-                None => Err("no answer".to_string()),
-                Some(v) => {
-                    let text = v["result"]["content"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|c| c["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    match (&v["error"], v["result"]["isError"] == true) {
-                        (Value::Null, false) => Ok(text),
-                        (Value::Null, true) => Err(text),
-                        (e, _) => Err(e["message"].as_str().unwrap_or("error").to_string()),
-                    }
-                }
-            };
-            let failed = answer.is_err();
-            answers.push(answer);
-            if failed {
-                break;
-            }
-        }
-    }
-    // Closing stdin ends the server; it gets a moment to finish what it
-    // does on the way out, and is stopped after that so a hung one never
-    // holds the hook.
-    drop(stdin);
-    let stop = Instant::now() + Duration::from_secs(2);
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if Instant::now() > stop {
-            let _ = child.kill();
-            break child.wait()?;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let err = errs.join().unwrap_or_default();
-    if !ready {
-        bail!("{cmd} did not start as a server ({status}{})", tail(&err));
-    }
-    if let Some(Err(e)) = answers.last_mut() {
-        if e == "no answer" {
-            *e = format!("no answer ({status}{})", tail(&err));
-        }
-    }
-    Ok(answers)
+    let no_answer = |_| anyhow!("{cmd} gave no answer within {}s", TIMEOUT.as_secs());
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            let client = tokio::time::timeout_at(deadline, start(cmd, args))
+                .await
+                .map_err(no_answer)??;
+            let answers = tokio::time::timeout_at(deadline, each(&client, calls))
+                .await
+                .map_err(no_answer)?;
+            // The server gets a moment to finish its own shutdown; past that,
+            // dropping the client kills it (`kill_on_drop`), so a hung one
+            // never outlives the hook.
+            let _ = tokio::time::timeout(Duration::from_secs(2), client.cancel()).await;
+            Ok(answers)
+        })
 }
 
-/// Start the server. A command written a moment ago (a fresh install, a
-/// test's stub) can be busy while another thread's fork still holds it
-/// open for writing, so that is tried again, briefly.
-fn spawn(cmd: &str, args: &[String]) -> std::io::Result<std::process::Child> {
-    let mut tries = 0;
-    loop {
-        match Command::new(cmd)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
-                tries += 1;
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            other => return other,
+async fn start(cmd: &str, args: &[String]) -> Result<RunningService<RoleClient, ClientConfig>> {
+    let mut command = tokio::process::Command::new(cmd);
+    command.args(args).kill_on_drop(true);
+    let (transport, stderr) = TokioChildProcess::builder(command)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .with_context(|| format!("cannot start {cmd}"))?;
+    // Drained the whole time, so a server that says much on stderr never
+    // blocks on a full pipe; kept for the startup error.
+    let said = tokio::spawn(async move {
+        let mut text = String::new();
+        if let Some(mut e) = stderr {
+            let _ = tokio::io::AsyncReadExt::read_to_string(&mut e, &mut text).await;
+        }
+        text
+    });
+    let mut me = ClientConfig::new(
+        ClientCapabilities::default(),
+        Implementation::new(ghost::NAME, env!("CARGO_PKG_VERSION")),
+    );
+    // The version the memory server was written against, with the
+    // initialize handshake; the SDK's newest drops the handshake.
+    me.protocol_version = ProtocolVersion::V_2025_06_18;
+    match me.serve(transport).await {
+        Ok(c) => Ok(c),
+        Err(e) => {
+            let err = tokio::time::timeout(Duration::from_secs(2), said)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            bail!("{cmd} did not start as a server ({e}{})", tail(&err))
         }
     }
+}
+
+async fn each(
+    client: &RunningService<RoleClient, ClientConfig>,
+    calls: &[ToolCall],
+) -> Vec<Result<String, String>> {
+    let mut answers = vec![];
+    for (name, arguments) in calls {
+        let params = CallToolRequestParams::new(name.clone())
+            .with_arguments(arguments.as_object().cloned().unwrap_or_default());
+        let answer = match client.call_tool(params).await {
+            Ok(r) => {
+                let text = r
+                    .content
+                    .iter()
+                    .filter_map(|c| c.as_text().map(|t| t.text.as_str()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                match r.is_error {
+                    Some(true) => Err(text),
+                    _ => Ok(text),
+                }
+            }
+            Err(ServiceError::McpError(e)) => Err(e.message.to_string()),
+            Err(e) => Err(format!("no answer ({e})")),
+        };
+        let failed = answer.is_err();
+        answers.push(answer);
+        if failed {
+            break;
+        }
+    }
+    answers
 }
 
 fn tail(err: &str) -> String {
@@ -176,26 +209,26 @@ fn tail(err: &str) -> String {
 pub(crate) mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use tempfile::TempDir;
 
     /// A stand-in memory server: logs each message it is sent to `log`, and
-    /// answers every call ok, or as an error when its text holds `FAIL`.
+    /// answers every call ok, or as an error when its text holds `FAIL`. It
+    /// runs as a script of `/bin/sh`, so no test starts an executable
+    /// another test's fork may still hold open for writing.
     pub fn stub(dir: &Path) -> (String, std::path::PathBuf) {
         let log = dir.join("server.log");
-        let bin = dir.join("stub-server");
+        let script = dir.join("stub-server");
         fs::write(
-            &bin,
+            &script,
             format!(
-                "#!/bin/sh\nwhile IFS= read -r line; do\n  printf '%s\\n' \"$line\" >> '{}'\n  id=$(printf '%s' \"$line\" | sed -n 's/^{{\"jsonrpc\":\"2.0\",\"id\":\\([0-9]*\\).*/\\1/p')\n  [ -z \"$id\" ] && continue\n  err=false; case \"$line\" in *FAIL*) err=true;; esac\n  printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"done %s\"}}],\"isError\":%s}}}}\\n' \"$id\" \"$id\" \"$err\"\ndone\n",
+                "while IFS= read -r line; do\n  printf '%s\\n' \"$line\" >> '{}'\n  id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\\([0-9]*\\).*/\\1/p')\n  [ -z \"$id\" ] && continue\n  case \"$line\" in\n    *'\"initialize\"'*) printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"stub\",\"version\":\"1\"}}}}}}\\n' \"$id\"; continue;;\n  esac\n  err=false; case \"$line\" in *FAIL*) err=true;; esac\n  printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"done %s\"}}],\"isError\":%s}}}}\\n' \"$id\" \"$id\" \"$err\"\ndone\n",
                 log.display()
             ),
         )
         .unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
         (
-            serde_json::to_string(&[bin.display().to_string()]).unwrap(),
+            serde_json::to_string(&["/bin/sh".to_string(), script.display().to_string()]).unwrap(),
             log,
         )
     }
@@ -207,8 +240,8 @@ pub(crate) mod tests {
         let got = call(
             &argv(&serve).unwrap(),
             &[
-                ("memory_create", json!({"path": "/memories/a.md"})),
-                ("memory_create", json!({"path": "/memories/FAIL.md"})),
+                ("memory_create".into(), json!({"path": "/memories/a.md"})),
+                ("memory_create".into(), json!({"path": "/memories/FAIL.md"})),
             ],
         )
         .unwrap();
@@ -220,8 +253,11 @@ pub(crate) mod tests {
         let got = call(
             &argv(&serve).unwrap(),
             &[
-                ("memory_create", json!({"path": "/memories/FAIL.md"})),
-                ("memory_insert", json!({"path": "/memories/MEMORY.md"})),
+                ("memory_create".into(), json!({"path": "/memories/FAIL.md"})),
+                (
+                    "memory_insert".into(),
+                    json!({"path": "/memories/MEMORY.md"}),
+                ),
             ],
         )
         .unwrap();
@@ -250,7 +286,11 @@ pub(crate) mod tests {
     #[test]
     fn a_server_that_answers_nothing_fails_with_why() {
         let d = TempDir::new().unwrap();
-        let e = call(&["/bin/true".to_string()], &[("memory_view", json!({}))]).unwrap_err();
+        let e = call(
+            &["/bin/true".to_string()],
+            &[("memory_view".into(), json!({}))],
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("did not start as a server"), "{e}");
         assert!(call(&[d.path().join("none").display().to_string()], &[]).is_err());
     }

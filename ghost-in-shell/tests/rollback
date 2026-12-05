@@ -272,8 +272,7 @@ rm -f "$th/.gemini/config/skills"
 # still write elsewhere in HOME, in codex's own dot-dirs and under
 # ~/.local/state, in the background. Under ~/.local/state an install writes
 # only the profiles' default home (maid), the install records, and the
-# ghost's state under its name and its old one (my-harness, which also
-# holds the old part lists).
+# ghost's state, and plain's old part lists under my-harness.
 snapshot() {
   local st=$th/.local/state
   # An agent's dir that is not there is no error.
@@ -471,13 +470,12 @@ done <<<"$(tr ':' '\n' <<<"$PATH")"
 nonix_path=$nonix:${nonix_path%:}
 th2=$work/home2
 mkdir -p "$th2"
-# This HOME has the old names, read for one release: the ghost's state dir
-# named my-harness, with a decision waiting, and a skill declared under
-# my-harness.
-old_state=$th2/.local/state/my-harness
-mkdir -p "$old_state/pending" "$th2/.claude/skills/garden"
-echo '{}' >"$old_state/pending/old.json"
-printf -- '---\nname: garden\ndescription: d\nmetadata:\n  my-harness.contract: "1"\n  my-harness.repository: https://example.org/me/garden\n  my-harness.scope: turn\n  my-harness.job: tend the garden\n---\n' \
+# This HOME has the ghost's state, with a decision waiting, and a skill
+# declared by hand.
+ghost_state=$th2/.local/state/ghost-in-shell
+mkdir -p "$ghost_state/pending" "$th2/.claude/skills/garden"
+echo '{}' >"$ghost_state/pending/old.json"
+printf -- '---\nname: garden\ndescription: d\nmetadata:\n  ghost-in-shell.contract: "1"\n  ghost-in-shell.repository: https://example.org/me/garden\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: tend the garden\n---\n' \
   >"$th2/.claude/skills/garden/SKILL.md"
 dirprofile=$work/dirstate/maid/profile
 in2() { HOME=$th2 PATH=$nonix_path MAID_PROFILE=$dirprofile "$@"; }
@@ -495,21 +493,13 @@ rc=$?
 check "without nix, the ghost installs into a profile dir over plain, reusing it, its hooks naming that dir's binary" \
   eval '[ $rc = 0 ] && grep -q "plain    reused" "$work/n" && [ -d "$dirghost" ] && [ ! -L "$dirghost" ] && [ -x "$dirghost/bin/ghost-claude" ] && jq -e --arg core "$dirghost/bin/ghost-claude" "[.hooks[][].hooks[].command | split(\" \")[0]] | all(. == \$core)" "$dirghost/share/ghost/marketplace/plugins/ghost/hooks/hooks.json" >/dev/null && HOME=$th2 claude plugin list --json | jq -e ".[] | select(.id == \"ghost@ghost-in-shell\")" >/dev/null'
 GHOST_PROFILE=$dirghost in2 just ghost status >"$work/n" 2>&1
-old_names() {
-  local old="garden (garden) declares under my-harness, the old name of ghost-in-shell; read for this release only"
-  local dir="the state is at $old_state, the old name; read where it is for this release only, so move all of it but parts/ to $th2/.local/state/ghost-in-shell once no older ghost is rolled back to"
-  grep -qx "pending  1 decision(s) at $old_state/pending" "$work/n" &&
+dir_ghost_reads() {
+  grep -qx "pending  1 decision(s) at $ghost_state/pending" "$work/n" &&
     grep -qx "    ready          garden" "$work/n" &&
-    grep -qxF "old name       $old" "$work/n" &&
-    grep -qF "old name       $dir" "$work/n" &&
-    env -i HOME="$th2" MY_HARNESS_CANDIDATES=on "$dirghost/bin/ghost-claude" genome >"$work/old-genome" 2>&1 &&
-    grep -qx '  garden: tend the garden \[garden, own\]' "$work/old-genome" &&
-    grep -qxF "  old name: $old" "$work/old-genome" &&
-    grep -qF "  old name: $dir" "$work/old-genome" &&
-    grep -qx '  old name: MY_HARNESS_CANDIDATES is the old name of GHOST_IN_SHELL_CANDIDATES; read for this release only' "$work/old-genome" &&
-    [ ! -e "$th2/.local/state/ghost-in-shell" ]
+    env -i HOME="$th2" "$dirghost/bin/ghost-claude" genome >"$work/dir-genome" 2>&1 &&
+    grep -qx '  garden: tend the garden \[garden, own\]' "$work/dir-genome"
 }
-check "the ghost installed over the old names reads them, each with a warning: the state dir where it is, a declaration, a variable" old_names
+check "the ghost installed into a profile dir reads its state and a skill declared by hand" dir_ghost_reads
 GHOST_PROFILE=$dirghost in2 just ghost uninstall >/dev/null 2>&1
 in2 just plain::uninstall-skills >/dev/null 2>&1
 

@@ -261,7 +261,6 @@ fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
         config: ghost::config::Config {
             state: d.join("ghost-state"),
             candidates: true,
-            old_names: vec![],
         },
         exe: PathBuf::from(core()),
         path: Some(path.clone().into()),

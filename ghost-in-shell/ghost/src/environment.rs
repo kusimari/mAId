@@ -1,16 +1,13 @@
-//! The environment: the ghost as resolved where the session runs.
-//! Derived, never authored: each bring-in is ready when its config is
-//! bound, its state locations and secrets are there, and the commands it
-//! requires are on PATH.
+//! The environment: the ghost as resolved where the session runs. Derived,
+//! never authored.
 
 use crate::ghost::{BringIn, Declared, Ghost};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-/// What the environment offers: a PATH, and which variables are set. Only
-/// the names are kept, so no secret's value is held or printed.
+/// Only variable names are kept, so no secret's value is held or printed.
 #[derive(Debug, Clone, Default)]
 pub struct Host {
     pub path: Option<OsString>,
@@ -65,7 +62,6 @@ pub struct Row {
     pub readiness: Readiness,
 }
 
-/// Every bring-in in the ghost, in its order, with its readiness here.
 pub fn derive(ghost: &Ghost, host: &Host) -> Vec<Row> {
     ghost
         .bring_ins
@@ -84,8 +80,7 @@ pub fn readiness(b: &BringIn, host: &Host) -> Readiness {
         Declared::Undeclared { .. } => return Readiness::Undeclared,
         Declared::Declared(d) => d,
     };
-    let values = b.record.as_ref().map(|r| &r.values);
-    let value = |k: &str| values.and_then(|v| v.get(k));
+    let value = |k: &str| b.value(k);
     let mut why = vec![];
     for (key, spec) in &d.config {
         match value(key) {
@@ -97,7 +92,7 @@ pub fn readiness(b: &BringIn, host: &Host) -> Readiness {
             },
         }
     }
-    // An optional key's location may not be written yet: an empty tier.
+    // An optional key's location may not be written yet: an empty store.
     let state_keys = d
         .state
         .iter()
@@ -111,7 +106,7 @@ pub fn readiness(b: &BringIn, host: &Host) -> Readiness {
             }
         }
     }
-    if let Some(Err(e)) = index_of(b) {
+    if let Some(Err(e)) = crate::memory::Memory::of(b) {
         why.push(e);
     }
     for cmd in &d.requires {
@@ -125,53 +120,8 @@ pub fn readiness(b: &BringIn, host: &Host) -> Readiness {
     }
 }
 
-/// The memory index a bring-in has, if it has one: its permanent tier's
-/// bound location joined with its bound `index`. `Err` when the index
-/// would leave that location.
-pub fn index_of(b: &BringIn) -> Option<Result<(PathBuf, PathBuf), String>> {
-    let d = b.declaration()?;
-    let key = d.state.as_ref()?.permanent.as_ref()?;
-    if !d.config.contains_key("index") {
-        return None;
-    }
-    let values = &b.record.as_ref()?.values;
-    let (store, index) = (values.get(key)?, values.get("index")?);
-    Some(
-        contained(Path::new(store), Path::new(index))
-            .map(|i| (PathBuf::from(store), i))
-            .map_err(|e| format!("index: {e}")),
-    )
-}
-
-/// `rel` under `store`, when it is relative, has no `..`, and still lies
-/// under the store once links are followed.
-pub fn contained(store: &Path, rel: &Path) -> Result<PathBuf, String> {
-    if !store.is_absolute() {
-        return Err(format!("store {} is not an absolute path", store.display()));
-    }
-    let plain = rel
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    if !plain || rel.as_os_str().is_empty() {
-        return Err(format!("{} leaves its store", rel.display()));
-    }
-    let joined = store.join(rel);
-    let Ok(root) = store.canonicalize() else {
-        // No store yet: nothing to read in it or through it.
-        return Ok(joined);
-    };
-    // The deepest part of the path that is there, links followed, must
-    // still lie under the store.
-    match joined.ancestors().find_map(|a| a.canonicalize().ok()) {
-        Some(there) if there.starts_with(&root) => Ok(joined),
-        _ => Err(format!("{} leaves its store", rel.display())),
-    }
-}
-
-/// Where `program` is in a PATH value: the first regular file with any
-/// execute bit in an absolute entry. Empty and relative entries are
-/// skipped: what is found gets run, and a `claude` planted in a checked-out
-/// repo must not be.
+/// Empty and relative entries are skipped: what is found gets run, and a
+/// binary planted in a checked-out repo must not be.
 pub fn find_on(path: Option<&OsStr>, program: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     // A name, never a path: joined onto a PATH dir it could reach anywhere.
@@ -190,6 +140,8 @@ pub fn find_on(path: Option<&OsStr>, program: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::installed::{Kind, Unit};
+    use crate::testing::Fixture;
     use serde_json::json;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -197,19 +149,26 @@ mod tests {
 
     /// A part with one declared bring-in, bound with `values`.
     fn one(dir: &Path, values: serde_json::Value) -> Ghost {
+        let binds: String = values
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "  ghost-in-shell.bind.{k}: \"value:{}\"\n",
+                    v.as_str().unwrap()
+                )
+            })
+            .collect();
         let skill = dir.join("SKILL.md");
         fs::write(
             &skill,
-            "---\nname: m\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: memory\n  ghost-in-shell.config.store: the store\n  ghost-in-shell.config.token: \"[secret] [optional] a token\"\n  ghost-in-shell.config.colour: \"[optional] a colour\"\n  ghost-in-shell.state.local: store\n  ghost-in-shell.requires: tool\n---\n",
+            format!("---\nname: m\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: memory\n  ghost-in-shell.config.store: the store\n  ghost-in-shell.config.token: \"[secret] [optional] a token\"\n  ghost-in-shell.config.colour: \"[optional] a colour\"\n  ghost-in-shell.state.permanent: store\n  ghost-in-shell.requires: tool\n{binds}---\n"),
         )
         .unwrap();
-        of(json!({"part": "a", "persona": "p", "bring_ins": [
-            {"name": "m", "unit": {"standard": "skill", "path": skill}, "values": values}
-        ]}))
-    }
-
-    fn of(part: serde_json::Value) -> Ghost {
-        Ghost::of(&[crate::parts::Part::from_json(&part).unwrap()])
+        let f = Fixture::new(dir);
+        f.skill("a", "m", &skill);
+        Ghost::from(&f, None).unwrap()
     }
 
     fn host(dir: &Path, with_tool: bool, set: &[&str]) -> Host {
@@ -238,6 +197,7 @@ mod tests {
         let store = dir.path().display().to_string();
         let ghost = one(dir.path(), json!({"store": store, "token": "env:TOKEN"}));
         let h = host(dir.path(), true, &["TOKEN"]);
+        assert_eq!(ghost.bring_ins[0].part, "a");
         assert_eq!(derive(&ghost, &h)[0].readiness, Readiness::Ready);
     }
 
@@ -261,36 +221,34 @@ mod tests {
     }
 
     #[test]
-    fn an_optional_tier_not_written_yet_is_empty_not_missing() {
+    fn an_optional_store_not_written_yet_is_empty_not_missing() {
         let dir = TempDir::new().unwrap();
         let skill = dir.path().join("SKILL.md");
         fs::write(
             &skill,
-            "---\nname: w\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: write\n  ghost-in-shell.config.learned: \"[optional] pending\"\n  ghost-in-shell.config.kept: kept\n  ghost-in-shell.state.local: learned\n  ghost-in-shell.state.permanent: kept\n---\n",
+            "---\nname: w\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: write\n  ghost-in-shell.config.learned: \"[optional] pending\"\n  ghost-in-shell.state.permanent: learned\n  ghost-in-shell.bind.learned: value:/nowhere/learned.md\n---\n",
         )
         .unwrap();
-        let ghost = of(json!({"part": "a", "bring_ins": [
-            {"name": "w", "unit": {"standard": "skill", "path": skill},
-             "values": {"learned": "/nowhere/learned.md", "kept": "/nowhere/kept.md"}}
-        ]}));
+        let f = Fixture::new(dir.path());
+        f.skill("a", "w", &skill);
+        let ghost = Ghost::from(&f, None).unwrap();
         assert_eq!(
-            why(&ghost, &Host::default()),
-            ["kept at /nowhere/kept.md not there"]
+            readiness(&ghost.bring_ins[0], &Host::default()),
+            Readiness::Ready
         );
     }
 
     #[test]
     fn undeclared_and_unreadable_are_their_own_states() {
-        let rows = derive(
-            &of(json!({"part": "a", "bring_ins": [
-                {"name": "plain"},
-                {"name": "gone", "unit": {"standard": "mcp", "path": "/nowhere/server.json"}}
-            ]})),
-            &Host::default(),
-        );
-        assert_eq!(rows[0].readiness, Readiness::Undeclared);
+        let mut gone = Unit::new(Kind::Skill, "gone");
+        gone.manifest = Some("/nowhere/SKILL.md".into());
+        let units = vec![Unit::new(Kind::Plugin, "plain@vendor"), gone];
+        let ghost = Ghost::from(&units, None).unwrap();
+        let rows = derive(&ghost, &Host::default());
+        assert_eq!(rows[1].name, "plain");
+        assert_eq!(rows[1].readiness, Readiness::Undeclared);
         assert!(
-            matches!(&rows[1].readiness, Readiness::Unreadable(w) if w.contains("cannot read"))
+            matches!(&rows[0].readiness, Readiness::Unreadable(w) if w.contains("cannot read"))
         );
     }
 

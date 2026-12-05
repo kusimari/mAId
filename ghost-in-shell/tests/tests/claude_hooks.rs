@@ -307,11 +307,25 @@ fn the_shipped_mcp_config_starts_the_core_as_a_server_with_the_session() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read",
-        "params": {"uri": "ghost-in-shell://genome"}});
-    writeln!(child.stdin.take().unwrap(), "{call}").unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for m in [
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"}}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read",
+            "params": {"uri": "ghost-in-shell://genome"}}),
+    ] {
+        writeln!(stdin, "{m}").unwrap();
+    }
+    drop(stdin);
     let out = child.wait_with_output().unwrap();
-    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let reply: Value = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|v| v["id"] == 1)
+        .unwrap();
     assert!(reply["result"]["contents"][0]["text"]
         .as_str()
         .unwrap()

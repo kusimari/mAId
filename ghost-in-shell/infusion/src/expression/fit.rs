@@ -1,7 +1,5 @@
-//! Turn fit: which turn bring-ins apply now, derived from the prompt (the
-//! outcome and job), the work's state and the location, never declared;
-//! and which nearly fit, offered as candidates. Also the persona guess,
-//! which reads the same location signals. See the initiative spec
+//! Turn fit: which turn bring-ins apply now, derived from the prompt, the
+//! work's state and the location, never declared. See the initiative spec
 //! `harness-core`, "The five entry points" (turn fit).
 
 use crate::expression::here::{self, Here};
@@ -21,15 +19,7 @@ pub struct Fit<'a> {
     pub why: Vec<String>,
 }
 
-/// The turn bring-ins that fit, best first, at most `CAP`.
-pub fn fit<'a>(ghost: &'a Ghost, prompt: &str, state: Option<&str>, here: &Here) -> Vec<Fit<'a>> {
-    let mut all = ranked(ghost, prompt, state, here);
-    all.truncate(CAP);
-    all
-}
-
-/// Every turn bring-in that fits, best first; equal scores keep the
-/// ghost's order.
+/// Best first; equal scores keep the ghost's order.
 pub fn ranked<'a>(
     ghost: &'a Ghost,
     prompt: &str,
@@ -88,10 +78,9 @@ pub fn ranked<'a>(
     fits
 }
 
-/// The turn bring-ins that nearly fit: not among `fitting` (what `ranked`
-/// found, passed in so the file walk runs once a prompt), but some word of
-/// a signal phrase or of their job is in the prompt. Most words first;
-/// equal counts keep the ghost's order.
+/// Not among `fitting`, but some word of a signal phrase or of their job is
+/// in the prompt. `fitting` is passed in so the file walk runs once a
+/// prompt. Most words first; equal counts keep the ghost's order.
 pub fn near<'a>(ghost: &'a Ghost, prompt: &str, fitting: &[&BringIn]) -> Vec<&'a BringIn> {
     let said = words(prompt);
     let mut near: Vec<(usize, &BringIn)> = turn(ghost)
@@ -127,14 +116,14 @@ pub fn persona(ghost: &Ghost, here: &Here) -> Option<String> {
         .filter_map(|(b, _)| b.persona.as_deref())
         .collect();
     for b in &ghost.bring_ins {
-        let (Some(d), Some(r)) = (b.declaration(), &b.record) else {
+        let Some(d) = b.declaration() else {
             continue;
         };
         let inside = d
             .state
             .iter()
             .flat_map(|s| s.keys())
-            .filter_map(|k| r.values.get(k))
+            .filter_map(|k| b.value(k))
             .any(|v| {
                 let v = Path::new(v);
                 v.is_absolute() && cwd.starts_with(v)
@@ -237,30 +226,25 @@ pub fn path_words(prompt: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+
+    fn fit<'a>(ghost: &'a Ghost, prompt: &str, state: Option<&str>, here: &Here) -> Vec<Fit<'a>> {
+        let mut all = ranked(ghost, prompt, state, here);
+        all.truncate(CAP);
+        all
+    }
+    use crate::testing::memory;
+    use ghost::testing::Fixture;
     use std::fs;
     use tempfile::TempDir;
 
-    /// A part `name` of `persona` whose bring-ins are skills declared by
-    /// `metadata` lines, written under `dir`.
+    /// A part `name` with a memory of `persona`, whose other bring-ins are
+    /// skills declared by `metadata` lines.
     fn part(dir: &Path, name: &str, persona: &str, skills: &[(&str, &str)]) {
-        let parts = dir.join("parts");
-        fs::create_dir_all(&parts).unwrap();
-        let bring_ins: Vec<Value> = skills
-            .iter()
-            .map(|(skill, meta)| {
-                let p = dir.join(format!("units/{name}/{skill}/SKILL.md"));
-                fs::create_dir_all(p.parent().unwrap()).unwrap();
-                fs::write(
-                    &p,
-                    format!("---\nname: {skill}\ndescription: d\nmetadata:\n{meta}---\n"),
-                )
-                .unwrap();
-                json!({"name": skill, "unit": {"standard": "skill", "path": p}})
-            })
-            .collect();
-        let v = json!({"format": 1, "part": name, "harnesses": {}, "persona": persona, "bring_ins": bring_ins});
-        fs::write(parts.join(format!("{name}.json")), v.to_string()).unwrap();
+        let f = Fixture::new(dir);
+        f.server(name, &format!("{name}-memory"), memory(persona, "/s"));
+        for (skill, meta) in skills {
+            f.skill_with(name, skill, meta);
+        }
     }
 
     fn turn(job: &str, signals: &str) -> String {
@@ -308,9 +292,9 @@ mod tests {
                 ),
             ],
         );
-        let m = crate::testing::ghost_of(&dir.path().join("parts"));
+        let m = crate::testing::ghost_of(dir.path());
         let here = Here::at(Some(&work));
-        assert_eq!(names(&fit(&m, "", None, &here)), ["loc", "files"]);
+        assert_eq!(names(&fit(&m, "", None, &here)), ["files", "loc"]);
         let below = work.join("deep/er");
         fs::create_dir_all(&below).unwrap();
         assert!(
@@ -320,7 +304,7 @@ mod tests {
         fs::create_dir_all(work.join(".git")).unwrap();
         assert_eq!(
             names(&fit(&m, "", None, &Here::at(Some(&below)))),
-            ["loc", "files"],
+            ["files", "loc"],
             "the repo root's name is"
         );
         let nowhere = Here::default();
@@ -371,7 +355,7 @@ mod tests {
             &[("plain", &turn("capture voice transcripts", ""))],
         );
         part(dir.path(), "b", "personal", &[]);
-        let m = crate::testing::ghost_of(&dir.path().join("parts"));
+        let m = crate::testing::ghost_of(dir.path());
         let h = Here::default();
         assert!(fit(&m, "a voice memo", None, &h).is_empty());
         assert_eq!(
@@ -405,7 +389,7 @@ mod tests {
         all.push(("mem", session));
         all.push(("bare", "  other.key: x\n"));
         part(dir.path(), "a", "personal", &all);
-        let m = crate::testing::ghost_of(&dir.path().join("parts"));
+        let m = crate::testing::ghost_of(dir.path());
         let fits = fit(&m, "deploy the release", None, &Here::default());
         assert_eq!(names(&fits), ["s4", "s0", "s1"]);
         assert_eq!(fits[0].score, 2);
@@ -446,7 +430,7 @@ mod tests {
                 &turn("j", "  ghost-in-shell.signals.files: service.toml\n"),
             )],
         );
-        let m = crate::testing::ghost_of(&dir.path().join("parts"));
+        let m = crate::testing::ghost_of(dir.path());
         assert_eq!(
             persona(&m, &Here::at(Some(&home))).as_deref(),
             Some("personal")
@@ -462,20 +446,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let store = dir.path().join("store");
         fs::create_dir_all(store.join("memory")).unwrap();
-        let server = dir.path().join("server.json");
-        let decl = json!({"contract": 1, "scope": "session", "job": "memory",
-            "config": {"store": {"about": "s"}}, "state": {"permanent": "store"}});
-        fs::write(
-            &server,
-            json!({"name": "m", "_meta": {"ghost-in-shell": decl}}).to_string(),
-        )
-        .unwrap();
         part(dir.path(), "mine", "personal", &[]);
-        let parts = dir.path().join("parts");
-        let v = json!({"format": 1, "part": "theirs", "harnesses": {}, "persona": "work",
-            "bring_ins": [{"name": "m", "unit": {"standard": "mcp", "path": server}, "values": {"store": store}}]});
-        fs::write(parts.join("theirs.json"), v.to_string()).unwrap();
-        let m = crate::testing::ghost_of(&parts);
+        Fixture::new(dir.path()).server("theirs", "m", memory("work", store.to_str().unwrap()));
+        let m = crate::testing::ghost_of(dir.path());
         assert_eq!(
             persona(&m, &Here::at(Some(&store.join("memory")))).as_deref(),
             Some("work")
@@ -487,7 +460,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         part(dir.path(), "a", "personal", &[]);
         part(dir.path(), "b", "personal", &[]);
-        let m = crate::testing::ghost_of(&dir.path().join("parts"));
+        let m = crate::testing::ghost_of(dir.path());
         assert_eq!(persona(&m, &Here::default()).as_deref(), Some("personal"));
     }
 
@@ -518,7 +491,7 @@ mod tests {
                 ),
             ],
         );
-        let m = crate::testing::ghost_of(&dir.path().join("parts"));
+        let m = crate::testing::ghost_of(dir.path());
         let here = Here::at(None);
         let near = |p: &str| -> Vec<String> {
             let fitting: Vec<&BringIn> = ranked(&m, p, None, &here)

@@ -231,7 +231,7 @@ impl Home {
                 "persona": "work",
                 "config": {"store": {"about": "s", "bind": "arg:--store"}, "index": {"about": "i", "bind": "value:memory/MEMORY.md"},
                     "serve": {"about": "c", "bind": "command"}},
-                "state": {"permanent": "store", "promote": "off"}}}})
+                "state": {"permanent": "store"}}}})
             .to_string(),
         );
         claude.plugin("work@work", &work);
@@ -307,7 +307,7 @@ fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
 fn reflection() -> String {
     json!({
         "findings": [
-            {"thing": "maid/personal-memory", "kind": "habit", "tier": "permanent",
+            {"thing": "maid/personal-memory", "kind": "habit",
              "title": "Use tr, not sed", "type": "feedback",
              "change": "shell scripts use tr, not sed",
              "entry": "In shell scripts, use tr for case changes; never sed.",

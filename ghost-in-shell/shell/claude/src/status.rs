@@ -1,9 +1,6 @@
-//! Ghost status: the ghost's view of what Claude Code has installed. Each
-//! bring-in of a part that declares itself, with its persona and whether
-//! it is ready here, and each of Claude Code's records whose shape is not
-//! understood. Plain's view of the same items (still there, registered,
-//! runnable) is `just status`. See the initiative spec `harness-core`,
-//! "Plain and ghost on Claude Code".
+//! Ghost status: the ghost's view of what Claude Code has installed; plain's
+//! view is `just status`. See the initiative spec `harness-core`, "Plain and
+//! ghost on Claude Code".
 
 use crate::installed::Claude;
 use anyhow::{Context, Result};
@@ -12,7 +9,6 @@ use plain::claude_config::ConfigDir;
 use std::collections::BTreeSet;
 use std::fmt;
 
-/// One bring-in, and whether it is ready here.
 #[derive(Debug)]
 pub struct BringInLine {
     pub part: String,
@@ -21,25 +17,17 @@ pub struct BringInLine {
     pub readiness: Readiness,
 }
 
-/// The ghost's bring-ins on Claude Code, the records not understood, and
-/// the bring-ins declared under the old name.
 #[derive(Debug, Default)]
 pub struct BringIns {
     pub lines: Vec<BringInLine>,
     pub not_understood: Vec<String>,
-    pub old_names: Vec<String>,
 }
 
-/// The bring-ins of each part that declares itself, as the ghost finds
-/// them in what Claude Code has installed at the user's scope. A part that
-/// declares nothing is plain's business, reported by `just status`.
+/// Only parts that declare themselves: a part that declares nothing is
+/// plain's business, reported by `just status`.
 pub fn bring_ins(claude: &ConfigDir, host: &Host) -> Result<BringIns> {
-    let installed = Claude {
-        config: Some(claude.clone()),
-        cache: None,
-        vars: None,
-    };
-    let ghost = ghost::Ghost::from(&installed, None).context("cannot read what Claude Code has")?;
+    let ghost = ghost::Ghost::from(&Claude::at(claude.clone()), None)
+        .context("cannot read what Claude Code has")?;
     let declared: BTreeSet<&str> = ghost
         .personas
         .iter()
@@ -60,7 +48,6 @@ pub fn bring_ins(claude: &ConfigDir, host: &Host) -> Result<BringIns> {
     Ok(BringIns {
         lines,
         not_understood: ghost.not_understood.clone(),
-        old_names: ghost.old_names.clone(),
     })
 }
 
@@ -87,17 +74,10 @@ impl fmt::Display for BringIns {
         for n in &self.not_understood {
             writeln!(f, "not understood  {n}")?;
         }
-        for n in &self.old_names {
-            writeln!(f, "old name       {n}")?;
-        }
         Ok(())
     }
 }
 
-/// `ghost-claude status`: the ghost's profile and generation; its plugin,
-/// on or off here and at which scope; mAId's plugin against the one the
-/// ghost was installed with; each bring-in as the ghost sees it; each
-/// record not understood; the decisions and sessions waiting.
 pub fn status(s: &crate::install::Setup, here: &std::path::Path) -> Result<u8> {
     use crate::package::{version_in, PLUGIN_ID};
     println!("{}", s.profile().status());
@@ -125,10 +105,7 @@ pub fn status(s: &crate::install::Setup, here: &std::path::Path) -> Result<u8> {
         println!("{w}");
     }
     print!("{}", bring_ins(&s.claude, &Host::from_env())?);
-    for n in &s.config.old_names {
-        println!("old name       {n}");
-    }
-    let pending = infusion::genome::pending_in(&s.config)?;
+    let pending = infusion::genome::pending(&s.config)?;
     let waiting = infusion::sleep::waiting(&s.config)?.len();
     println!("pending  {} decision(s) at {}", pending.count, pending.at);
     println!("sleeping {waiting} session(s) waiting to be reflected on");

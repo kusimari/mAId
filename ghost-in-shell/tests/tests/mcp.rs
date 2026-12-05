@@ -17,7 +17,7 @@ fn home() -> TempDir {
     home
 }
 
-/// Every reply to `messages`, in order.
+/// Every reply to `messages`, after the handshake, in order.
 fn talk(home: &Path, messages: &[Value]) -> Vec<Value> {
     let mut child = Command::new(core())
         .args(["mcp", "--session-env", "SID"])
@@ -30,7 +30,16 @@ fn talk(home: &Path, messages: &[Value]) -> Vec<Value> {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    for m in messages {
+    let handshake = [
+        req(
+            0,
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"}}),
+        ),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    ];
+    for m in handshake.iter().chain(messages) {
         writeln!(stdin, "{m}").unwrap();
     }
     writeln!(stdin, "{{not json").unwrap();
@@ -54,12 +63,6 @@ fn the_server_answers_the_genome_and_expression_on_demand() {
     let replies = talk(
         home.path(),
         &[
-            req(
-                1,
-                "initialize",
-                json!({"protocolVersion": "2025-06-18", "capabilities": {}}),
-            ),
-            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
             req(2, "resources/list", json!({})),
             req(
                 3,
@@ -83,8 +86,8 @@ fn the_server_answers_the_genome_and_expression_on_demand() {
     );
     assert_eq!(
         replies.len(),
-        9,
-        "one per request, none for the notification: {replies:?}"
+        8,
+        "one per request, none for the notification or the line that is no JSON: {replies:?}"
     );
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "ghost-in-shell");
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
@@ -119,7 +122,6 @@ fn the_server_answers_the_genome_and_expression_on_demand() {
         );
     }
     assert_eq!(replies[7]["error"]["code"], -32601);
-    assert_eq!(replies[8]["error"]["code"], -32700);
     assert!(
         home.path()
             .join(".local/state/ghost-in-shell/delivery/s1")
@@ -164,7 +166,7 @@ fn the_tool_answers_only_for_folders_under_its_own() {
             )
         })
         .collect();
-    for r in &talk(home.path(), &calls)[..3] {
+    for r in &talk(home.path(), &calls)[1..4] {
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
         assert!(
             !text.contains("SECRET"),

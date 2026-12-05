@@ -1,14 +1,11 @@
-//! experience: one session and its sub-sessions as what was said, what
-//! the agent was told, what it did, what it touched and where it
-//! struggled. A session source packs it in full; the stored copy caps each
-//! text and points at the line it came from, so the reflector reads what
-//! happened and not a raw log. See the initiative spec `harness-core`,
-//! "The five entry points".
+//! A session and its sub-sessions as what was said, told, done, touched and
+//! struggled with, so the reflector reads what happened and not a raw log.
+//! See the initiative spec `harness-core`, "The five entry points".
 
 pub mod source;
 
 use crate::call::{Call, Infusion, Item};
-use crate::experience::source::{Located, SessionSource};
+use crate::experience::source::Located;
 use crate::expression::delivery::deliver;
 use crate::files::write_atomic;
 use crate::sleep;
@@ -17,16 +14,14 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// The longest text the stored experience keeps of any one entry.
+/// The most characters the stored experience keeps of any one entry.
 pub const CAP: usize = 400;
 
 /// Where a text came from, which decides how far it is trusted.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Who {
-    /// The person's own words.
     Person,
-    /// The agent's words and actions.
     Agent,
     /// Standing text the agent was given: skills, hooks, summaries.
     Told,
@@ -60,6 +55,27 @@ pub struct Did {
     /// Its result was an error.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<McpCall>,
+    /// The file the shell's own file tool wrote, when it wrote one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<Wrote>,
+}
+
+/// A call to one MCP server's tool, by the names the server gives them.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct McpCall {
+    pub server: String,
+    pub tool: String,
+}
+
+/// `text` is the whole file, or an edit's new text.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Wrote {
+    pub path: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -69,7 +85,6 @@ pub enum Struggle {
     Interrupt,
     /// The person refused a tool use.
     Refusal,
-    /// A tool failed.
     Error,
     /// The agent repeated a call that had failed.
     Retry,
@@ -108,8 +123,7 @@ fn is_zero(n: &usize) -> bool {
 }
 
 impl Bundle {
-    /// Every text in the session and its sub-sessions, with who it came
-    /// from: what the evidence guard searches.
+    /// What the evidence guard searches.
     pub fn texts(&self) -> Vec<(Who, &str)> {
         let mut out: Vec<(Who, &str)> = vec![];
         out.extend(self.said.iter().map(|e| (e.who, e.text.as_str())));
@@ -132,14 +146,10 @@ impl Bundle {
         out
     }
 
-    /// How many bytes of conversation the session holds: what was said,
-    /// each tool call's input and result, and tool text in the person's
-    /// turn. Nothing the agent was told counts (skill bodies, hook context,
-    /// attachments, summaries), though some of it reaches the model too:
-    /// the source packs a shell's own bookkeeping as told or not at all, so
-    /// counting only what was said and done keeps it out without a list of
-    /// its kinds. Sub-sessions have a context of their own. Drift is
-    /// measured on this.
+    /// Drift is measured on this. Nothing the agent was told counts: the
+    /// source packs a shell's own bookkeeping as told or not at all, so this
+    /// keeps it out without a list of its kinds. Sub-sessions have a context
+    /// of their own.
     pub fn conversation_bytes(&self) -> u64 {
         let said = self.said.iter().map(|e| e.text.len());
         let tool = self
@@ -161,6 +171,9 @@ impl Bundle {
         }
         for d in &mut self.did {
             d.truncated |= cut(&mut d.input);
+            if let Some(w) = &mut d.wrote {
+                d.truncated |= cut(&mut w.text);
+            }
             if let Some(r) = &mut d.result {
                 r.truncated |= cut(&mut r.text);
             }
@@ -172,7 +185,7 @@ impl Bundle {
         self
     }
 
-    /// Friction counted by kind and tool, sub-sessions included.
+    /// Sub-sessions included.
     pub fn struggles(&self) -> Vec<(Struggle, Option<&str>)> {
         let mut out: Vec<(Struggle, Option<&str>)> = self
             .friction
@@ -197,15 +210,12 @@ fn cut(s: &mut String) -> bool {
     }
 }
 
-/// Collapse every run of whitespace to one space, so a quote matches
-/// however the transcript wrapped it.
+/// So a quote matches however the transcript wrapped it.
 pub fn squash(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// What happened in a session: packs it, stores the experience, and says
-/// where it is and what it holds. Naming no session, the sessions waiting
-/// to be reflected on.
+/// Naming no session lists the sessions waiting to be reflected on.
 pub fn experience(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     let named = call.session.is_some() || call.at.transcript.is_some() || call.at.cwd.is_some();
     let item = match named {
@@ -236,31 +246,23 @@ pub fn experience(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     deliver(ctx, call, vec![item])
 }
 
-/// Where a call's session is: its mark's transcript when it has one, else
-/// what the call names, in the source the call names.
-pub fn locate(ctx: &Infusion, call: &Call) -> Result<(Box<dyn SessionSource>, Located)> {
+/// A transcript the call names, else the one its session mark names.
+pub fn locate(ctx: &Infusion, call: &Call) -> Result<Located> {
     let mut at = call.at.clone();
     if let Some(m) = match call.session.as_deref() {
         Some(s) => sleep::read(&ctx.config, s)?,
         None => None,
     } {
-        if at.transcript.is_none() {
-            at.transcript = Some(PathBuf::from(m.transcript));
-        }
-        if at.source.is_none() {
-            at.source = Some(m.source);
-        }
+        at.transcript
+            .get_or_insert_with(|| PathBuf::from(m.transcript));
     }
-    let src = ctx.sources.named(at.source.as_deref())?;
-    let located = src.locate(call.session.as_deref(), &at)?;
-    Ok((src, located))
+    ctx.source.locate(call.session.as_deref(), &at)
 }
 
-/// Pack the call's session and store its capped experience: the session,
-/// every text in full, and where the stored copy is.
+/// Only the stored copy is capped; the returned bundle has every text in full.
 pub fn pack(ctx: &Infusion, call: &Call) -> Result<(Located, Bundle, PathBuf)> {
-    let (src, at) = locate(ctx, call)?;
-    let bundle = src.pack(&at)?;
+    let at = locate(ctx, call)?;
+    let bundle = ctx.source.pack(&at)?;
     let path = ctx.config.experience().join(format!("{}.json", at.session));
     let stored = serde_json::to_string_pretty(&bundle.clone().capped())?;
     write_atomic(&path, stored.as_bytes())
@@ -336,6 +338,30 @@ mod tests {
     }
 
     #[test]
+    fn capping_cuts_what_a_file_write_wrote() {
+        let b = Bundle {
+            did: vec![Did {
+                at: "t:1".into(),
+                tool: "write".into(),
+                input: "{}".into(),
+                truncated: false,
+                result: None,
+                failed: false,
+                mcp: None,
+                wrote: Some(Wrote {
+                    path: "/f".into(),
+                    text: "x".repeat(CAP * 3),
+                    whole: true,
+                }),
+            }],
+            ..Default::default()
+        }
+        .capped();
+        let d = &b.did[0];
+        assert!(d.truncated && d.wrote.as_ref().unwrap().text.len() <= CAP + 3);
+    }
+
+    #[test]
     fn the_conversation_is_what_was_said_and_done_not_what_was_told() {
         let b = Bundle {
             said: vec![entry(Who::Person, "ab"), entry(Who::Agent, "cde")],
@@ -347,6 +373,8 @@ mod tests {
                 truncated: false,
                 result: Some(entry(Who::Tool, "hij")),
                 failed: false,
+                mcp: None,
+                wrote: None,
             }],
             sub_sessions: vec![Bundle {
                 said: vec![entry(Who::Agent, &"y".repeat(1_000))],
@@ -368,6 +396,8 @@ mod tests {
                 input: "{}".into(),
                 truncated: false,
                 result: Some(entry(Who::Tool, "r")),
+                mcp: None,
+                wrote: None,
             }],
             sub_sessions: vec![Bundle {
                 said: vec![entry(Who::Agent, "a")],

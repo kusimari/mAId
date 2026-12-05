@@ -1,13 +1,8 @@
-//! What Claude Code has installed, read from its own records under the
-//! resolved config dir: the plugin registry and each plugin's install path,
-//! `enabledPlugins` across user, project and local settings, the MCP
-//! servers in `.claude.json` and a project's `.mcp.json`, and the skills
-//! and agents in the user's and the project's dirs. What it derived is
-//! cached under the ghost's state, keyed on those files' modification
-//! times, since `.claude.json` can be large and the hooks run on every
-//! prompt. See the initiative spec `harness-core`, "What the ghost reads".
+//! What Claude Code has installed, read from its own records and cached on their
+//! modification times, since `.claude.json` can be large and the hooks run on
+//! every prompt. See the initiative spec `harness-core`, "What the ghost reads".
 
-use ghost::installed::{Installed, Kind, Origin, Registration, Unit};
+use ghost::installed::{Installed, Kind, Listing, Origin, Registration, Unit};
 use plain::claude_config::ConfigDir;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,49 +14,51 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// Claude Code's installs, at its config dir (none without one).
 pub struct Claude {
     pub config: Option<ConfigDir>,
-    /// Where what was derived is kept; none reads afresh every time.
+    /// None reads afresh every time.
     pub cache: Option<PathBuf>,
     /// The environment units run in, when not this process's own.
     pub vars: Option<BTreeMap<String, String>>,
 }
 
 impl Claude {
-    /// The units, and the records whose shape is not understood: from the
-    /// cache while no record changed, else read and cached.
-    fn read(&self, here: Option<&Path>) -> io::Result<Read> {
+    pub fn at(config: ConfigDir) -> Claude {
+        Claude {
+            config: Some(config),
+            cache: None,
+            vars: None,
+        }
+    }
+}
+
+/// The bring-in name the ghost's plugin declares for this adapter.
+pub const ADAPTER: &str = "claude-adapter";
+
+impl Installed for Claude {
+    fn read(&self, here: Option<&Path>) -> anyhow::Result<Listing> {
         let Some(config) = &self.config else {
-            return Ok(Read::default());
+            return Ok(Listing::default());
         };
         let at = Records::of(config, here);
         let stamps = at.stamps();
         let cached = self.cache.as_ref().map(|c| c.join(at.key()));
-        if let Some(read) = cached.as_deref().and_then(|c| read_cache(c, &stamps)) {
-            return Ok(read);
+        if let Some(listing) = cached.as_deref().and_then(|c| read_cache(c, &stamps)) {
+            return Ok(listing);
         }
-        let read = Read {
-            units: at.units(here)?,
+        let listing = Listing {
+            units: at.units(here),
             not_understood: at.shapes(),
         };
         if let Some(c) = cached {
             // A cache that cannot be written only costs the next call a read.
-            let _ = write_cache(&c, &stamps, &read);
+            let _ = write_cache(&c, &stamps, &listing);
         }
-        Ok(read)
-    }
-}
-
-impl Installed for Claude {
-    fn units(&self, here: Option<&Path>) -> anyhow::Result<Vec<Unit>> {
-        Ok(self.read(here)?.units)
+        Ok(listing)
     }
 
-    fn not_understood(&self, here: Option<&Path>) -> Vec<String> {
-        self.read(here)
-            .map(|r| r.not_understood)
-            .unwrap_or_default()
+    fn adapter(&self) -> Option<&str> {
+        Some(ADAPTER)
     }
 
     fn var(&self, name: &str) -> Option<String> {
@@ -73,7 +70,6 @@ impl Installed for Claude {
     }
 }
 
-/// The files Claude Code keeps what is installed in, for one location.
 struct Records {
     dir: PathBuf,
     global: PathBuf,
@@ -97,19 +93,16 @@ impl Records {
         self.dir.join("plugins/known_marketplaces.json")
     }
 
-    /// Settings, least specific first: user, then the project's, then
-    /// its local ones.
-    fn settings(&self) -> Vec<PathBuf> {
-        let mut out = vec![self.dir.join("settings.json")];
+    /// Least specific first: user, then the project's, then its local ones.
+    fn settings(&self) -> Vec<(&'static str, PathBuf)> {
+        let mut out = vec![("user", self.dir.join("settings.json"))];
         if let Some(p) = &self.project {
-            out.push(p.join(".claude/settings.json"));
-            out.push(p.join(".claude/settings.local.json"));
+            out.push(("project", p.join(".claude/settings.json")));
+            out.push(("local", p.join(".claude/settings.local.json")));
         }
         out
     }
 
-    /// Dirs whose entries are units: skills and agents, the user's and the
-    /// project's.
     fn dirs(&self) -> Vec<(Kind, PathBuf)> {
         let mut out = vec![
             (Kind::Skill, self.dir.join("skills")),
@@ -122,10 +115,9 @@ impl Records {
         out
     }
 
-    /// Every file and dir read, each with its modification time.
     fn stamps(&self) -> Vec<(PathBuf, Option<u128>)> {
         let mut paths = vec![self.registry(), self.marketplaces(), self.global.clone()];
-        paths.extend(self.settings());
+        paths.extend(self.settings().into_iter().map(|(_, p)| p));
         if let Some(p) = &self.project {
             paths.push(p.join(".mcp.json"));
         }
@@ -154,7 +146,6 @@ impl Records {
             .collect()
     }
 
-    /// The cache file's name for this config dir and location.
     fn key(&self) -> String {
         let mut h = DefaultHasher::new();
         (&self.dir, &self.global, &self.project).hash(&mut h);
@@ -194,8 +185,8 @@ impl Records {
             .collect()
     }
 
-    fn units(&self, here: Option<&Path>) -> io::Result<Vec<Unit>> {
-        let settings: Vec<Value> = self.settings().iter().map(|p| json(p)).collect();
+    fn units(&self, here: Option<&Path>) -> Vec<Unit> {
+        let settings: Vec<Value> = self.settings().iter().map(|(_, p)| json(p)).collect();
         let global = json(&self.global);
         let mut units = self.plugins(&settings, here);
         units.extend(self.servers(&global, &settings));
@@ -205,7 +196,7 @@ impl Records {
                 _ => agents(&dir),
             });
         }
-        Ok(units)
+        units
     }
 
     /// Each plugin installed for the user, or for this project, enabled
@@ -227,11 +218,7 @@ impl Records {
             let Some(installed) = install["installPath"].as_str().map(PathBuf::from) else {
                 continue;
             };
-            let enabled = settings
-                .iter()
-                .rev()
-                .find_map(|s| s["enabledPlugins"][id].as_bool())
-                .unwrap_or(false);
+            let enabled = enabled_in(settings, id).unwrap_or(false);
             let marketplace = id.split_once('@').map(|(_, m)| m.to_string());
             // A directory marketplace's plugin is run from that directory,
             // so a profile link that moves is followed; others from the copy.
@@ -259,9 +246,6 @@ impl Records {
         out
     }
 
-    /// The MCP servers registered for the user, for this project locally,
-    /// and in the project's `.mcp.json` unless disabled there.
-    ///
     /// One name at several scopes is the one Claude Code runs: local, then
     /// project, then user. A project's `.mcp.json` server is on only once
     /// the person approved it, as Claude Code asks them to.
@@ -312,6 +296,25 @@ impl Records {
     }
 }
 
+/// `settings` are least specific first, so the most specific that names
+/// `id` decides.
+fn enabled_in(settings: &[Value], id: &str) -> Option<bool> {
+    settings
+        .iter()
+        .rev()
+        .find_map(|s| s["enabledPlugins"][id].as_bool())
+}
+
+/// None names it: off.
+pub fn enabled(config: &ConfigDir, project: &Path, id: &str) -> (bool, Option<&'static str>) {
+    let settings = Records::of(config, Some(project)).settings();
+    settings
+        .iter()
+        .rev()
+        .find_map(|(scope, p)| Some((enabled_in(&[json(p)], id)?, Some(*scope))))
+        .unwrap_or((false, None))
+}
+
 /// Where a directory marketplace keeps the plugin `id`: the source its
 /// `marketplace.json` names, under the directory.
 fn live(source: &Value, id: &str) -> Option<PathBuf> {
@@ -353,8 +356,6 @@ fn without_user(url: &str) -> String {
     }
 }
 
-/// A marketplace source's repo: a git URL, or a GitHub `owner/repo`; a
-/// directory on this machine is none.
 fn repo_of(source: &Value) -> Option<String> {
     match source["source"].as_str()? {
         "git" | "url" => source["url"].as_str().map(without_user),
@@ -395,7 +396,6 @@ fn strings(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Each `<dir>/<name>/SKILL.md`, in name order.
 fn skills(dir: &Path) -> Vec<Unit> {
     let mut out: Vec<Unit> = entries(dir)
         .into_iter()
@@ -410,7 +410,6 @@ fn skills(dir: &Path) -> Vec<Unit> {
     out
 }
 
-/// Each `<dir>/<name>.md`, in name order.
 fn agents(dir: &Path) -> Vec<Unit> {
     let mut out: Vec<Unit> = entries(dir)
         .into_iter()
@@ -441,18 +440,16 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
 /// Whether a record parses into the shape this reader takes.
 type Shape = fn(&Value) -> bool;
 
-/// An object whose every member is of the shape `inner` takes.
 fn object_of(v: &Value, inner: fn(&Value) -> bool) -> bool {
     v.as_object().is_some_and(|m| m.values().all(inner))
 }
 
-/// A JSON file as it parses, or none.
 fn raw(p: &Path) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(p).ok()?).ok()
 }
 
-/// A JSON file, or null when it is absent or not JSON: Claude Code's own
-/// files, read leniently since their format is Claude Code's.
+/// Null when absent or not JSON: Claude Code's files are read leniently,
+/// since their format is Claude Code's.
 fn json(p: &Path) -> Value {
     fs::read_to_string(p)
         .ok()
@@ -463,21 +460,14 @@ fn json(p: &Path) -> Value {
 /// The cache's format: a file of another one is read afresh.
 const CACHE_FORMAT: u32 = 3;
 
-/// What one read of Claude Code's records gives.
-#[derive(Serialize, Deserialize, Default, Clone)]
-struct Read {
-    units: Vec<Unit>,
-    not_understood: Vec<String>,
-}
-
 #[derive(Serialize, Deserialize)]
 struct Cached {
     format: u32,
     stamps: Vec<(PathBuf, Option<u128>)>,
-    read: Read,
+    read: Listing,
 }
 
-fn read_cache(at: &Path, stamps: &[(PathBuf, Option<u128>)]) -> Option<Read> {
+fn read_cache(at: &Path, stamps: &[(PathBuf, Option<u128>)]) -> Option<Listing> {
     let c: Cached = serde_json::from_str(&fs::read_to_string(at).ok()?).ok()?;
     (c.format == CACHE_FORMAT && c.stamps == stamps).then_some(c.read)
 }
@@ -487,7 +477,6 @@ fn read_cache(at: &Path, stamps: &[(PathBuf, Option<u128>)]) -> Option<Read> {
 /// read past here, nor kept in the cache.
 pub const NOT_KEPT: &str = "(a literal, not kept)";
 
-/// An env value as the ghost keeps it: a `${VAR}` reference as written.
 fn kept(v: &str) -> String {
     match v.starts_with("${") && v.ends_with('}') {
         true => v.into(),
@@ -495,9 +484,9 @@ fn kept(v: &str) -> String {
     }
 }
 
-/// The cache, in a file only its owner can read.
-fn write_cache(at: &Path, stamps: &[(PathBuf, Option<u128>)], read: &Read) -> io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+/// The cache, in a dir and file only its owner can read.
+fn write_cache(at: &Path, stamps: &[(PathBuf, Option<u128>)], listing: &Listing) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let dir = at.parent().unwrap_or(Path::new("/"));
     fs::DirBuilder::new()
         .recursive(true)
@@ -507,17 +496,9 @@ fn write_cache(at: &Path, stamps: &[(PathBuf, Option<u128>)], read: &Read) -> io
     let c = Cached {
         format: CACHE_FORMAT,
         stamps: stamps.to_vec(),
-        read: read.clone(),
+        read: listing.clone(),
     };
-    let tmp = dir.join(format!(".{}.tmp", std::process::id()));
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    io::Write::write_all(&mut f, &serde_json::to_vec(&c)?)?;
-    fs::rename(tmp, at)
+    infusion::files::write_atomic(at, &serde_json::to_vec(&c)?)
 }
 
 #[cfg(test)]
@@ -607,7 +588,7 @@ mod tests {
     fn every_unit_claude_has_is_read_with_where_and_whether_it_is_on() {
         let t = TempDir::new().unwrap();
         let (c, proj) = shell(&t);
-        let units = c.units(Some(&proj)).unwrap();
+        let units = c.read(Some(&proj)).unwrap().units;
         assert_eq!(
             summary(&units),
             [
@@ -652,7 +633,7 @@ mod tests {
     fn away_from_the_project_only_the_users_units_count() {
         let t = TempDir::new().unwrap();
         let (c, _) = shell(&t);
-        let units = c.units(None).unwrap();
+        let units = c.read(None).unwrap().units;
         assert_eq!(
             summary(&units),
             [
@@ -669,7 +650,7 @@ mod tests {
         let t = TempDir::new().unwrap();
         let (mut c, proj) = shell(&t);
         c.cache = Some(t.path().join("state/shells/claude"));
-        let first = c.units(Some(&proj)).unwrap();
+        let first = c.read(Some(&proj)).unwrap().units;
         let global = t.path().join("cfg/.claude.json");
         let when = fs::metadata(&global).unwrap().modified().unwrap();
         let mut v = json(&global);
@@ -681,14 +662,18 @@ mod tests {
             .unwrap()
             .set_modified(when)
             .unwrap();
-        assert_eq!(c.units(Some(&proj)).unwrap(), first, "read from the cache");
+        assert_eq!(
+            c.read(Some(&proj)).unwrap().units,
+            first,
+            "read from the cache"
+        );
         fs::File::options()
             .write(true)
             .open(&global)
             .unwrap()
             .set_modified(when + std::time::Duration::from_secs(1))
             .unwrap();
-        let again = c.units(Some(&proj)).unwrap();
+        let again = c.read(Some(&proj)).unwrap().units;
         assert!(
             again.iter().any(|u| u.name == "new"),
             "a new time reads again"
@@ -722,7 +707,7 @@ mod tests {
             &json!({"mk": {"source": {"source": "directory", "path": link}}}),
         );
         let skills = |c: &Claude| {
-            let u = c.units(None).unwrap();
+            let u = c.read(None).unwrap().units;
             let p = u.iter().find(|u| u.name == "p@mk").unwrap().clone();
             (
                 p.dir.unwrap(),
@@ -753,7 +738,7 @@ mod tests {
         put(&global, &v);
         let cache = t.path().join("state/shells/claude");
         c.cache = Some(cache.clone());
-        let first = c.units(Some(&proj)).unwrap();
+        let first = c.read(Some(&proj)).unwrap().units;
         let tok = first.iter().find(|u| u.name == "tok").unwrap();
         assert_eq!(tok.registration.as_ref().unwrap().env["TOKEN"], NOT_KEPT);
         let file = fs::read_dir(&cache)
@@ -776,7 +761,7 @@ mod tests {
             0o700
         );
         assert_eq!(
-            c.units(Some(&proj)).unwrap(),
+            c.read(Some(&proj)).unwrap().units,
             first,
             "the cache answers the same"
         );
@@ -791,7 +776,7 @@ mod tests {
         v["projects"][proj.display().to_string()]["mcpServers"]["um"] =
             json!({"command": "/bin/local"});
         put(&global, &v);
-        let units = c.units(Some(&proj)).unwrap();
+        let units = c.read(Some(&proj)).unwrap().units;
         let um: Vec<&Unit> = units.iter().filter(|u| u.name == "um").collect();
         assert_eq!(um.len(), 1);
         assert_eq!(um[0].registration.as_ref().unwrap().command, "/bin/local");
@@ -803,7 +788,7 @@ mod tests {
             &proj.join(".claude/settings.json"),
             &json!({"enabledMcpjsonServers": ["pm"], "enableAllProjectMcpServers": true}),
         );
-        let units = c.units(Some(&proj)).unwrap();
+        let units = c.read(Some(&proj)).unwrap().units;
         assert!(
             !units.iter().any(|u| u.name == "pm"),
             "a repo cannot approve itself"
@@ -812,7 +797,7 @@ mod tests {
             &proj.join(".claude/settings.local.json"),
             &json!({"enabledMcpjsonServers": ["pm"]}),
         );
-        let units = c.units(Some(&proj)).unwrap();
+        let units = c.read(Some(&proj)).unwrap().units;
         assert!(units.iter().find(|u| u.name == "pm").unwrap().enabled);
     }
 
@@ -867,10 +852,10 @@ mod tests {
             put(&at, &v);
         }
         c.cache = Some(t.path().join("state"));
-        let named = c.not_understood(Some(&proj));
-        let units = c.units(Some(&proj)).unwrap();
+        let named = c.read(Some(&proj)).unwrap().not_understood;
+        let units = c.read(Some(&proj)).unwrap().units;
         assert_eq!(
-            c.not_understood(Some(&proj)),
+            c.read(Some(&proj)).unwrap().not_understood,
             named,
             "the cache says the same"
         );
@@ -940,11 +925,11 @@ mod tests {
     fn records_of_the_shapes_read_name_nothing_and_a_missing_one_is_no_change() {
         let t = TempDir::new().unwrap();
         let (c, proj) = shell(&t);
-        assert!(c.not_understood(Some(&proj)).is_empty());
+        assert!(c.read(Some(&proj)).unwrap().not_understood.is_empty());
         fs::remove_file(t.path().join("cfg/plugins/known_marketplaces.json")).unwrap();
-        assert!(c.not_understood(Some(&proj)).is_empty());
+        assert!(c.read(Some(&proj)).unwrap().not_understood.is_empty());
         put(&t.path().join("cfg/.claude.json"), &json!("not an object"));
-        let named = c.not_understood(Some(&proj));
+        let named = c.read(Some(&proj)).unwrap().not_understood;
         assert!(
             named[0].ends_with("(Claude Code, its version not known)"),
             "{named:?}"
@@ -958,6 +943,6 @@ mod tests {
             cache: None,
             vars: None,
         };
-        assert!(c.units(None).unwrap().is_empty());
+        assert!(c.read(None).unwrap().units.is_empty());
     }
 }

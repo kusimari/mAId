@@ -1,8 +1,6 @@
-//! Claude Code's own plugin commands, as the ghost's install runs them:
-//! its marketplace added at the profile, its plugin installed, updated,
-//! enabled, disabled or removed, and what Claude Code lists of both. Every
-//! `claude` gets the config dir exactly as resolved. See the initiative
-//! spec `harness-core`, "Installing and wiring".
+//! Claude Code's own plugin commands as the ghost's install runs them, every
+//! `claude` given the config dir exactly as resolved. See the initiative spec
+//! `harness-core`, "Installing and wiring".
 
 use anyhow::{anyhow, bail, Context, Result};
 use plain::claude_config::ConfigDir;
@@ -12,7 +10,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The `claude` on a PATH, for one config dir.
 pub struct Cli {
     pub config: ConfigDir,
     pub path: Option<OsString>,
@@ -33,12 +30,11 @@ impl Cli {
         }
     }
 
-    /// Run `claude <args>`, failing with what it said.
     pub fn run(&self, args: &[&str]) -> Result<String> {
         self.run_in(None, args)
     }
 
-    /// The same, from the dir `here`, for a project's scopes.
+    /// From the dir `here`, for a project's scopes.
     pub fn run_in(&self, here: Option<&Path>, args: &[&str]) -> Result<String> {
         let claude = find_on(self.path.as_deref(), "claude")
             .ok_or_else(|| anyhow!("claude is not on PATH"))?;
@@ -60,7 +56,6 @@ impl Cli {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    /// Where Claude Code has marketplace `name`, if it has it.
     pub fn marketplace(&self, name: &str) -> Result<Option<PathBuf>> {
         let v: Value =
             serde_json::from_str(&self.run(&["plugin", "marketplace", "list", "--json"])?)
@@ -75,7 +70,6 @@ impl Cli {
             .map(PathBuf::from))
     }
 
-    /// What Claude Code lists of plugin `id` at the user's scope.
     pub fn listed(&self, id: &str) -> Result<Option<Listed>> {
         let v: Value = serde_json::from_str(&self.run(&["plugin", "list", "--json"])?)
             .context("claude plugin list --json: not JSON")?;
@@ -92,9 +86,8 @@ impl Cli {
     }
 }
 
-/// The calls that bring Claude Code to the plugin at `dir`, given what it
-/// has: the marketplace added where it is elsewhere or missing (Claude
-/// Code repoints on add), the plugin installed, or updated to `want`.
+/// The marketplace is added where it is elsewhere or missing, since Claude
+/// Code repoints on add.
 pub fn place_steps(
     market: &str,
     id: &str,

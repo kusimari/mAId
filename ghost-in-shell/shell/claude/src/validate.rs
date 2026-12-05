@@ -1,17 +1,12 @@
-//! Validate: every `ghost-in-shell` declaration the ghost will read reads, and
-//! its `rules` pointer names a section that is there, so a renamed heading
-//! never ships. It checks the person's resources and the ghost's own
-//! plugin; plain checks only what each standard requires. See the
-//! initiative spec `harness-core`, "The bring-in contract".
+//! Validate: every `ghost-in-shell` declaration the ghost will read reads, and its
+//! `rules` pointer names a section that is there, so a renamed heading never
+//! ships. See the initiative spec `harness-core`, "The bring-in contract".
 
 use ghost::contract::{self, Slot, Standard};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Every declaration under each root (a `resources/` tree, or a plugin):
-/// each skill's `SKILL.md`, each `servers/<name>/server.json`, each
-/// `overlays/<name>/plugin.json`, and the root's own
-/// `.claude-plugin/plugin.json`. The count checked, or every error.
+/// Each root is a `resources/` tree or a plugin.
 pub fn validate(roots: &[PathBuf]) -> Result<usize, Vec<String>> {
     let units: Vec<(Standard, PathBuf)> = roots.iter().flat_map(|r| units(r)).collect();
     let errs: Vec<String> = units
@@ -28,7 +23,6 @@ pub fn validate(roots: &[PathBuf]) -> Result<usize, Vec<String>> {
     }
 }
 
-/// The units under one root that may carry a declaration, in a fixed order.
 fn units(root: &Path) -> Vec<(Standard, PathBuf)> {
     let each = |dir: &str, file: &str, standard: Standard| {
         let mut found: Vec<PathBuf> = fs::read_dir(root.join(dir))
@@ -52,16 +46,9 @@ fn units(root: &Path) -> Vec<(Standard, PathBuf)> {
         .collect()
 }
 
-/// A unit's declaration, if it has one, reads under the current name, and
-/// its rules pointer resolves.
 fn declaration(standard: Standard, path: &Path) -> Result<(), String> {
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
     match contract::read(standard, &path)? {
-        Slot::Declared(d) if d.under_old_name => Err(format!(
-            "declares under {}, the old name; declare under {}",
-            ghost::old_name::NAME,
-            contract::NAMESPACE
-        )),
         Slot::Declared(d) => match &d.rules {
             Some(pointer) => contract::rules(&path, pointer).map(drop),
             None => Ok(()),
@@ -70,7 +57,6 @@ fn declaration(standard: Standard, path: &Path) -> Result<(), String> {
     }
 }
 
-/// `ghost-claude validate`: print the count, or fail with every error.
 pub fn cmd(roots: &[PathBuf]) -> anyhow::Result<()> {
     let n = validate(roots)
         .map_err(|errs| anyhow::anyhow!("declarations do not read:\n{}", errs.join("\n")))?;
@@ -135,20 +121,6 @@ mod tests {
         write(&skill, "---\nname: foo\ndescription: bar\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: always\n  ghost-in-shell.job: j\n---\n");
         let e = check(&dir).unwrap_err();
         assert!(e[0].contains("declaration"), "{e:?}");
-    }
-
-    #[test]
-    fn nothing_ships_under_the_old_name() {
-        let dir = TempDir::new().unwrap();
-        write(
-            &dir.path().join("servers/s/server.json"),
-            r#"{"name":"s","_meta":{"my-harness":{"contract":1,"scope":"turn","job":"j"}}}"#,
-        );
-        let e = check(&dir).unwrap_err();
-        assert!(
-            e[0].contains("declares under my-harness, the old name; declare under ghost-in-shell"),
-            "{e:?}"
-        );
     }
 
     #[test]

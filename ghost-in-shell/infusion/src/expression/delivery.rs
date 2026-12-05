@@ -1,18 +1,7 @@
-//! The delivery record: what was sent to each session, so a hook and an
-//! on-demand call never send the same thing twice. One empty file per sent
-//! item, `<dir>/<session>/<item>@<hash>`, made with `create_new`, so when
-//! two carriers race with the same content exactly one of them sends, with
-//! no lock.
-//!
-//! An item is recorded when it is handed to the carrier, before the carrier
-//! places it: delivery is at most once, and a carrier that fails to place
-//! what it was given calls again with reset.
-//!
-//! Beside the marks, a session may keep a small state file of an entry
-//! point's own (`Drift` keeps when the essentials were last placed). Its
-//! name holds no `@`, so it is never read as a mark, and a reset clears it.
-//! See the initiative spec `harness-core`, "What forms the ghost"
-//! (delivery record).
+//! The delivery record: one empty file per sent item, made with
+//! `create_new`, so of two carriers racing with the same content exactly
+//! one sends, with no lock. See the initiative spec `harness-core`, "What
+//! forms the ghost" (delivery record).
 
 use crate::call::{Call, Carrier, Infusion, Item};
 use anyhow::{bail, Result};
@@ -63,7 +52,6 @@ impl Record {
         Ok(dir.join(format!("{item}@{:016x}", fnv1a(text))).exists())
     }
 
-    /// Whether `session` was sent any version of `item`.
     pub fn sent_any(&self, session: &str, item: &str) -> Result<bool> {
         let dir = self.session(session)?;
         check_id("item", item)?;
@@ -74,7 +62,6 @@ impl Record {
         }))
     }
 
-    /// The state file `name` of `session`, if one was written.
     pub fn state(&self, session: &str, name: &str) -> Result<Option<String>> {
         let at = self.state_path(session, name)?;
         match fs::read_to_string(&at) {
@@ -84,7 +71,6 @@ impl Record {
         }
     }
 
-    /// Write the state file `name` of `session` whole.
     pub fn set_state(&self, session: &str, name: &str, text: &str) -> Result<()> {
         Ok(crate::files::write_atomic(
             &self.state_path(session, name)?,
@@ -143,30 +129,14 @@ pub fn fnv1a(text: &str) -> u64 {
     })
 }
 
-// ─────────────────────────────────────────────────────────────────
-// Delivering a call's items: what the session is not already holding.
-// ─────────────────────────────────────────────────────────────────
-
+/// The items this call places, in order: what an append carrier's session
+/// already holds is left out, and only what is placed is recorded.
 pub fn deliver(ctx: &Infusion, call: &Call, items: Vec<Item>) -> Result<Vec<Item>> {
-    deliver_within(ctx, call, items, usize::MAX)
-}
-
-/// The items this call places, in order, at most `budget` bytes of text in
-/// all: what an append carrier's session already holds is left out first,
-/// then the last items over the budget, and only what is placed is
-/// recorded.
-pub fn deliver_within(
-    ctx: &Infusion,
-    call: &Call,
-    items: Vec<Item>,
-    budget: usize,
-) -> Result<Vec<Item>> {
     let fresh = unheld(ctx, call, items)?;
-    claim(ctx, call, within(fresh, budget))
+    claim(ctx, call, fresh)
 }
 
-/// `items` less what this call's session already holds, after the reset
-/// the call asks for. Only an append carrier's session holds anything.
+/// Only an append carrier's session holds anything.
 pub fn unheld(ctx: &Infusion, call: &Call, items: Vec<Item>) -> Result<Vec<Item>> {
     let session = call.session.as_deref();
     let record = Record::new(ctx.config.delivery());
@@ -203,9 +173,9 @@ pub fn within(items: Vec<Item>, budget: usize) -> Vec<Item> {
         .collect()
 }
 
-/// Record `items` as sent to the call's session, and return those this
-/// call places: on an append carrier another carrier may have placed one
-/// since, and exactly one of them does.
+/// An item is recorded when it is handed over, before the carrier places
+/// it: delivery is at most once, and a carrier that fails to place what it
+/// was given calls again with reset.
 pub fn claim(ctx: &Infusion, call: &Call, items: Vec<Item>) -> Result<Vec<Item>> {
     let Some(session) = call.session.as_deref() else {
         // Without a session nothing can be remembered, so all of it goes.

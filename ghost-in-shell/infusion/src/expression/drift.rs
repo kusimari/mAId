@@ -1,34 +1,26 @@
-//! Drift: how far back the essentials were last placed in a session, in
-//! prompts and in bytes, and so when their short form is due again (D2,
-//! "Reinforce on change, and again once drifted"). Code decides it from the
-//! delivery record alone. See the initiative spec `harness-core`, "Who does
-//! what" (D2), and project.md, "Expression".
+//! Drift: how far back the essentials were last placed in a session, and so
+//! when their short form is due again. See the initiative spec
+//! `harness-core`, "Who does what" (D2), and project.md, "Expression".
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// The short form is due once the essentials were last placed this many
-/// prompts back.
 pub const TURNS: u32 = 10;
-/// Or this many bytes back: of the session's conversation where the
-/// carrier names its file (what was said and done is what pushes rules out
-/// of reach; the shell's own bookkeeping in that file is not), else of the
-/// prompts themselves.
+/// Bytes of the session's conversation where the carrier names its file,
+/// else of the prompts: what was said and done is what pushes rules out of
+/// reach.
 pub const BYTES: u64 = 200_000;
-/// The state file in the session's delivery record.
 pub const FILE: &str = "drift.json";
 
-/// A point in a session: its prompt count and how many bytes it had.
+/// A point in a session: its prompt count and its size in bytes.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mark {
     pub turn: u32,
     pub at: u64,
 }
 
-/// What a session's delivery record keeps for drift.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drift {
-    /// This prompt.
     pub now: Mark,
     /// The fits of the prompt before, by item id.
     pub fits: BTreeSet<String>,
@@ -37,9 +29,8 @@ pub struct Drift {
 }
 
 impl Drift {
-    /// The state after `self` for the next prompt: one turn on, at `size`
-    /// bytes when the carrier knows the conversation's size, else `prompt`
-    /// bytes further on.
+    /// `size` is the conversation's size when the carrier knows it; else
+    /// the prompt's bytes are added.
     pub fn next(&self, size: Option<u64>, prompt: u64) -> Drift {
         Drift {
             now: Mark {
@@ -50,9 +41,8 @@ impl Drift {
         }
     }
 
-    /// Whether the essentials last placed are far enough back to place
-    /// again: `TURNS` prompts or `BYTES` bytes. Never placed is not: the
-    /// first essentials of a session go in full, or are the genome's.
+    /// Never placed is not drifted: the first essentials of a session go
+    /// in full, or are the genome's.
     pub fn drifted(&self) -> bool {
         match self.placed {
             None => false,
@@ -63,8 +53,8 @@ impl Drift {
         }
     }
 
-    /// The fits of this prompt that did not fit the one before: a fit
-    /// coming back. On a session's first prompt nothing comes back.
+    /// The fits of this prompt that did not fit the one before. On a
+    /// session's first prompt nothing comes back.
     pub fn returning(&self, fits: &BTreeSet<String>) -> BTreeSet<String> {
         match self.now.turn {
             0 | 1 => BTreeSet::new(),
@@ -72,8 +62,7 @@ impl Drift {
         }
     }
 
-    /// The state to keep after this prompt: its fits, and the mark moved
-    /// here when the essentials were placed whole.
+    /// The mark moves only when the essentials were placed whole.
     pub fn after(self, fits: BTreeSet<String>, placed_whole: bool) -> Drift {
         Drift {
             fits,

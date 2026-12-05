@@ -9,8 +9,12 @@ anyhow = "1"
 ghost = { path = "../ghost" }
 globset = "0.4"
 gray_matter = "0.3"
+# The client that writes through a memory's own MCP server.
+rmcp = { version = "3.12", default-features = false, features = ["client", "transport-child-process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "time", "process", "io-util"] }
 
 [dev-dependencies]
-tempfile = "3"
+ghost = { path = "../ghost", features = ["testing"] }

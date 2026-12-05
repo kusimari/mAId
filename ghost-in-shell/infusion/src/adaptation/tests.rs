@@ -1,6 +1,12 @@
+use super::apply::source_at;
 use super::*;
+use crate::experience::Who;
+use ghost::config::Config;
+use ghost::testing::{bound, Fixture};
+use serde_json::json;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 /// The fixture session, packed. `shell-claude`'s own packer makes this
@@ -15,6 +21,18 @@ struct World {
     ghost: Ghost,
     bundle: Bundle,
     log: PathBuf,
+    units: Fixture,
+    /// The personal memory's declaration, which a test may change.
+    memory_unit: PathBuf,
+}
+
+/// writing-style's declaration, its older rules files bound under `conf`.
+fn style_decl(conf: &Path, job: &str) -> String {
+    format!(
+        "---\nname: writing-style\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: {job}\n  ghost-in-shell.config.learned: \"[optional] pending\"\n  ghost-in-shell.config.promoted: \"[optional] promoted\"\n  ghost-in-shell.bind.learned: value:{}\n  ghost-in-shell.bind.promoted: value:{}\n---\n",
+        conf.join("learned.md").display(),
+        conf.join("promoted.md").display()
+    )
 }
 
 impl World {
@@ -31,41 +49,19 @@ impl World {
         let config = Config {
             state: root.join("state"),
             candidates: true,
-            old_names: vec![],
         };
-        let parts = root.join("parts");
         let (stub, log) = memory::tests::stub(&root);
         let serve = serve.unwrap_or(stub);
-        let units = root.join("units");
-        fs::create_dir_all(&units).unwrap();
-        let mem = |name: &str| {
-            let p = units.join(format!("{name}.json"));
+        let mem = |name: &str, persona: &str, store: &Path, serve: &str| {
             let decl = json!({"contract": 1, "scope": "session", "job": format!("{name} memory"), "package": "pensieve",
+                "persona": persona,
                 "config": {"store": {"about": "s"}, "index": {"about": "i"}, "serve": {"about": "c"}},
-                "state": {"permanent": "store", "promote": "off"},
+                "state": {"permanent": "store"},
                 "writes": ["memory_create", "memory_str_replace", "memory_insert"], "delete": "memory_delete"});
-            fs::write(
-                &p,
-                json!({"name": name, "_meta": {"ghost-in-shell": decl}}).to_string(),
+            bound(
+                decl,
+                json!({"store": store, "index": "memory/MEMORY.md", "serve": serve}),
             )
-            .unwrap();
-            p
-        };
-        let style = units.join("writing-style.md");
-        fs::write(
-            &style,
-            "---\nname: writing-style\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: write in my voice\n  ghost-in-shell.config.learned: \"[optional] pending\"\n  ghost-in-shell.config.promoted: \"[optional] promoted\"\n  ghost-in-shell.state.local: learned\n  ghost-in-shell.state.permanent: promoted\n  ghost-in-shell.state.promote: propose\n---\n",
-        )
-        .unwrap();
-        let plugin = |name: &str| {
-            let p = units.join(format!("{name}.plugin.json"));
-            fs::write(
-                &p,
-                json!({"name": name, "extensions": {"ghost-in-shell": {"contract": 1, "scope": "turn", "job": format!("{name} job")}}})
-                    .to_string(),
-            )
-            .unwrap();
-            p
         };
         let store = root.join("store");
         let work_store = root.join("work-store");
@@ -73,27 +69,36 @@ impl World {
         fs::create_dir_all(work_store.join("memory")).unwrap();
         let conf = root.join("conf/writing-style");
         fs::create_dir_all(&conf).unwrap();
-        let project =
-            json!({"kind": "project", "at": "https://example.org/me/maid", "rev": "abc123"});
-        let personal = json!({"format": 1, "part": "maid-harness", "persona": "personal", "harnesses": {},
-        "bring_ins": [
-            {"name": "personal-memory", "unit": {"standard": "mcp", "path": mem("personal-memory")},
-             "source": {"kind": "project", "at": "https://example.org/me/pensieve", "rev": "p1"},
-             "values": {"store": store, "index": "memory/MEMORY.md", "serve": serve}},
-            {"name": "writing-style", "unit": {"standard": "skill", "path": style}, "source": project,
-             "values": {"learned": conf.join("learned.md"), "promoted": conf.join("promoted.md")}},
-            {"name": "document-skills", "unit": {"standard": "plugin", "path": plugin("document-skills")},
-             "source": {"kind": "vendor", "at": "https://example.org/vendor/skills", "rev": "v1"},
-             "tenure": {"kind": "borrowed", "from": "a vendor", "since": "2026-10-01"}},
-            {"name": "claude-adapter", "unit": {"standard": "plugin", "path": plugin("claude-adapter")}, "source": project}
-        ]});
-        let work = json!({"format": 1, "part": "work-part", "persona": "work", "harnesses": {},
-            "bring_ins": [{"name": "work-memory", "unit": {"standard": "mcp", "path": mem("work-memory")},
-                "values": {"store": work_store, "index": "memory/MEMORY.md", "serve": "[\"/nowhere/server\"]"}}]});
-        fs::create_dir_all(&parts).unwrap();
-        fs::write(parts.join("maid-harness.json"), personal.to_string()).unwrap();
-        fs::write(parts.join("work-part.json"), work.to_string()).unwrap();
-        let ghost = crate::testing::ghost_of(&parts);
+        let units = Fixture::new(&root);
+        let memory_unit = units.server(
+            "maid",
+            "personal-memory",
+            mem("personal-memory", "personal", &store, &serve),
+        );
+        let style = root.join("units/writing-style.md");
+        fs::write(&style, style_decl(&conf, "write in my voice")).unwrap();
+        units.skill("maid", "writing-style", &style);
+        let turn =
+            |name: &str| json!({"contract": 1, "scope": "turn", "job": format!("{name} job")});
+        units.borrowed(
+            "a vendor",
+            "document-skills",
+            Some(("maid", turn("document-skills"))),
+        );
+        units.plugin_bring_in("maid", "adapter", turn("adapter"));
+        let manifest = units.dir("maid").join(".claude-plugin/plugin.json");
+        fs::write(
+            &manifest,
+            json!({"name": "maid", "repository": "https://example.org/me/maid", "version": "abc123"})
+                .to_string(),
+        )
+        .unwrap();
+        units.server(
+            "work-part",
+            "work-memory",
+            mem("work-memory", "work", &work_store, "[\"/nowhere/server\"]"),
+        );
+        let ghost = crate::testing::ghost_of(&root);
         let bundle: Bundle = serde_json::from_str(SESSION).unwrap();
         World {
             _dir: dir,
@@ -102,7 +107,14 @@ impl World {
             ghost,
             bundle,
             log,
+            units,
+            memory_unit,
         }
+    }
+
+    /// The ghost again, after a test changed a unit.
+    fn reread(&mut self) {
+        self.ghost = crate::testing::ghost_of(&self.root);
     }
 
     fn check(&self, findings: Value) -> (Vec<Pending>, Vec<Dropped>) {
@@ -157,8 +169,8 @@ fn habit_memory() -> Value {
         "evidence": [{"quote": CORRECTION, "at": "said"}]})
 }
 
-fn habit_style() -> Value {
-    json!({"thing": "maid-harness/writing-style", "kind": "habit", "tier": "local",
+fn habit_taught() -> Value {
+    json!({"thing": "maid/personal-memory", "kind": "habit", "title": "No em dashes",
         "change": "no em dashes in commit messages", "entry": "no em dashes in commit messages",
         "evidence": [{"quote": TAUGHT}]})
 }
@@ -187,19 +199,19 @@ fn evidence_must_be_quoted_word_for_word_from_the_session() {
 }
 
 #[test]
-fn a_finding_must_name_a_thing_in_the_harness_with_a_tier_for_a_habit() {
+fn a_finding_must_name_a_thing_in_the_harness_and_a_habit_a_memory() {
     let w = World::new();
     let ev = json!([{"quote": CORRECTION}]);
     let (kept, dropped) = w.check(json!([
         {"thing": "nonesuch", "kind": "nature", "change": "a", "evidence": ev},
-        {"thing": "claude-adapter", "kind": "habit", "change": "b", "entry": "x", "evidence": ev},
+        {"thing": "adapter", "kind": "habit", "change": "b", "entry": "x", "evidence": ev},
         {"thing": "harness", "kind": "habit", "change": "c", "entry": "x", "evidence": ev},
         {"kind": "habit", "change": "d", "entry": "x", "evidence": ev}
     ]));
     assert_eq!(dropped.len(), 3);
     assert!(dropped[0].why.contains("names nothing"));
     assert!(
-        dropped[1].why.contains("has no local tier"),
+        dropped[1].why.contains("is no memory"),
         "{}",
         dropped[1].why
     );
@@ -217,17 +229,17 @@ fn nature_is_only_proposed_and_harness_changes_go_to_its_source() {
     let w = World::new();
     let before = w.snapshot();
     let (kept, _) = w.check(json!([nature_style(),
-        {"thing": "harness", "kind": "nature", "change": "the reflector should read tiers first",
+        {"thing": "harness", "kind": "nature", "change": "the reflector should read the index first",
          "evidence": [{"quote": CORRECTION}]}]));
     assert!(
         matches!(&kept[0].action, Action::Proposal { worktree: false, source: Some(s) }
-        if s.at.as_deref() == Some("https://example.org/me/maid"))
+        if s.repository == "https://example.org/me/maid")
     );
     assert!(matches!(&kept[1].action, Action::Proposal { .. }));
     let out = w.decide(json!("ok"));
     assert!(out.iter().all(|o| o.outcome == "accepted"), "{out:?}");
     assert_eq!(w.snapshot(), before, "no repo or skill file changes");
-    let dir = w.config.proposals().join("maid-harness-writing-style");
+    let dir = w.config.proposals().join("maid-writing-style");
     let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
     let text = fs::read_to_string(file).unwrap();
     assert!(text.starts_with("# Backlog: say-in-the-skill"));
@@ -276,16 +288,16 @@ fn a_borrowed_bring_in_only_gets_a_note_for_its_lender() {
     w.decide(json!("ok"));
     assert_eq!(w.snapshot(), before);
     let note = fs::read_to_string(w.config.notes().join("a-vendor.md")).unwrap();
-    assert!(note.contains("## maid-harness/document-skills") && note.contains("misses forms"));
+    assert!(note.contains("## maid/document-skills") && note.contains("misses forms"));
 }
 
 #[test]
 fn tool_or_web_content_alone_needs_its_own_yes() {
     let w = World::new();
     let (kept, _) = w.check(json!([
-        {"thing": "writing-style", "kind": "habit", "tier": "local", "change": "imperative subjects",
+        {"thing": "personal-memory", "kind": "habit", "title": "Imperative", "change": "imperative subjects",
          "entry": "commit subjects in the imperative", "evidence": [{"quote": WEB}]},
-        habit_style()
+        habit_taught()
     ]));
     assert_eq!(kept[0].needs, [Need::ToolContent]);
     assert!(kept[1].needs.is_empty());
@@ -345,7 +357,7 @@ fn an_unplaced_habit_is_written_only_once_the_person_names_a_persona() {
     assert!(!w.log.exists(), "nothing written");
     let out = w.decide(json!({"1": {"persona": "personal"}}));
     assert_eq!(out[0].outcome, "accepted", "{out:?}");
-    assert_eq!(out[0].thing, "maid-harness/personal-memory");
+    assert_eq!(out[0].thing, "maid/personal-memory");
     assert!(fs::read_to_string(&w.log)
         .unwrap()
         .contains("memory_create"));
@@ -392,6 +404,25 @@ fn a_persona_habit_is_sent_to_its_memory_server_file_first_then_the_index() {
         sent[1]["params"]["arguments"]["file_text"],
         "- [Use tr, not sed](use-tr-not-sed.md) - shell scripts use tr, not sed\n"
     );
+}
+
+#[test]
+fn a_memory_with_no_index_gets_the_memory_and_no_index_line() {
+    let mut w = World::new();
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&w.memory_unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["config"]
+        .as_object_mut()
+        .unwrap()
+        .remove("index");
+    fs::write(&w.memory_unit, v.to_string()).unwrap();
+    w.reread();
+    w.check(json!([habit_memory()]));
+    assert_eq!(w.decide(json!("ok"))[0].outcome, "accepted");
+    let names: Vec<String> = sent(&w)
+        .iter()
+        .map(|v| v["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["memory_create"]);
 }
 
 #[test]
@@ -444,7 +475,7 @@ fn a_memory_already_in_the_index_is_listed_and_not_written() {
     assert_eq!(
         kept[0].action,
         Action::Already {
-            tier: "store".into()
+            store: "store".into()
         }
     );
     assert!(batch("s", &[], &kept, &[]).contains("already in store, no action"));
@@ -464,68 +495,6 @@ fn a_server_that_fails_keeps_the_item_pending_with_why() {
 }
 
 #[test]
-fn a_tier_entry_goes_under_its_heading_newest_first_and_a_remove_takes_it_out() {
-    let w = World::new();
-    w.check(json!([habit_style()]));
-    w.decide(json!("ok"));
-    let text = fs::read_to_string(w.learned()).unwrap();
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "## Learned rules", "a new file gets its heading");
-    assert!(
-        lines[2].ends_with(" · no em dashes in commit messages"),
-        "{text}"
-    );
-    assert!(lines[3].starts_with("  · source: reflection on session"));
-    let mut other = habit_style();
-    other["entry"] = json!("prefer to over in order to");
-    other["evidence"] = json!([{"quote": CORRECTION}]);
-    w.check(json!([other]));
-    w.decide(json!("ok"));
-    let text = fs::read_to_string(w.learned()).unwrap();
-    assert!(
-        text.lines()
-            .nth(2)
-            .unwrap()
-            .ends_with("prefer to over in order to"),
-        "{text}"
-    );
-    let mut gone = habit_style();
-    gone["op"] = json!("remove");
-    w.check(json!([gone]));
-    w.decide(json!("ok"));
-    let text = fs::read_to_string(w.learned()).unwrap();
-    assert!(
-        !text.contains("em dashes")
-            && !text.contains(
-                "source: reflection on session 0b7c6a8e-1111-4222-8333-944455556666\n  ·"
-            ),
-        "{text}"
-    );
-    assert_eq!(text.lines().filter(|l| l.starts_with("- ")).count(), 1);
-}
-
-#[test]
-fn an_entry_the_person_already_taught_is_listed_already_in_its_tier() {
-    let w = World::new();
-    fs::write(
-        w.learned(),
-        "## Learned rules\n\n- 2026-10-31 · No em dashes in commit messages\n  · source: explicit teach\n",
-    )
-    .unwrap();
-    let before = w.snapshot();
-    let (kept, _) = w.check(json!([habit_style()]));
-    assert_eq!(
-        kept[0].action,
-        Action::Already {
-            tier: "learned".into()
-        }
-    );
-    assert!(batch("s", &[], &kept, &[]).contains("already in learned, no action"));
-    assert_eq!(w.decide(json!("ok"))[0].outcome, "already");
-    assert_eq!(w.snapshot(), before);
-}
-
-#[test]
 fn none_declines_all_and_deciding_everything_closes_the_mark() {
     let w = World::new();
     let at = crate::experience::source::Located {
@@ -536,7 +505,7 @@ fn none_declines_all_and_deciding_everything_closes_the_mark() {
     };
     crate::sleep::mark(&w.config, &at, None, "close").unwrap();
     let before = w.snapshot();
-    w.check(json!([habit_memory(), habit_style(), nature_style()]));
+    w.check(json!([habit_memory(), habit_taught(), nature_style()]));
     assert_eq!(w.pending_count(), 3);
     assert_eq!(crate::sleep::waiting(&w.config).unwrap().len(), 1);
     let out = w.decide(json!("none"));
@@ -549,7 +518,7 @@ fn none_declines_all_and_deciding_everything_closes_the_mark() {
 #[test]
 fn a_new_reflection_replaces_the_undecided_items_of_its_session() {
     let w = World::new();
-    w.check(json!([habit_memory(), habit_style()]));
+    w.check(json!([habit_memory(), habit_taught()]));
     w.check(json!([nature_style()]));
     assert_eq!(w.pending_count(), 1);
 }
@@ -557,14 +526,14 @@ fn a_new_reflection_replaces_the_undecided_items_of_its_session() {
 #[test]
 fn the_batch_says_what_changes_where_and_for_whom_with_its_evidence() {
     let w = World::new();
-    let (kept, dropped) = w.check(json!([habit_memory(), habit_style(), nature_style(),
+    let (kept, dropped) = w.check(json!([habit_memory(), habit_taught(), nature_style(),
         {"thing": "x", "kind": "nature", "change": "dropped one", "evidence": [{"quote": CORRECTION}]}]));
     let text = batch(&w.bundle.session, &[], &kept, &dropped);
     for want in [
         "3 to decide",
-        "  1. habit, maid-harness/personal-memory memory [personal]: add feedback \"Use tr, not sed\" (shell scripts use tr, not sed): \"In shell scripts, use tr for case changes; never sed.\"; evidence \"no, use tr",
-        "  2. habit, maid-harness/writing-style learned [personal]: add \"no em dashes in commit messages\"",
-        "  3. backlog item, maid-harness/writing-style (on https://example.org/me/maid): say in the skill",
+        "  1. habit, maid/personal-memory memory [personal]: add feedback \"Use tr, not sed\" (shell scripts use tr, not sed): \"In shell scripts, use tr for case changes; never sed.\"; evidence \"no, use tr",
+        "  2. habit, maid/personal-memory memory [personal]: add feedback \"No em dashes\" (no em dashes in commit messages): \"no em dashes in commit messages\"",
+        "  3. backlog item, maid/writing-style (on https://example.org/me/maid): say in the skill",
         "  dropped 1:\n    dropped one: x names nothing in the harness",
     ] {
         assert!(text.contains(want), "{want:?} in:\n{text}");
@@ -572,7 +541,7 @@ fn the_batch_says_what_changes_where_and_for_whom_with_its_evidence() {
 }
 
 #[test]
-fn the_brief_names_every_target_its_tiers_and_what_was_decided() {
+fn the_brief_names_every_target_its_memory_and_what_was_decided() {
     let w = World::new();
     let text = brief(
         "s",
@@ -583,12 +552,11 @@ fn the_brief_names_every_target_its_tiers_and_what_was_decided() {
         &[],
     );
     for want in [
-        "maid-harness/personal-memory: personal-memory memory; personal, own, route worktree; permanent memory store at ",
-        "/store/memory/MEMORY.md (promote off)",
-        "maid-harness/writing-style: write in my voice; personal, own, route worktree; local tier learned at ",
-        "(promote propose)",
-        "maid-harness/document-skills: document-skills job; personal, borrowed from a vendor, route report",
-        "work-part/work-memory: work-memory memory; work, own, route report",
+        "maid/personal-memory: personal-memory memory; personal, own, route worktree; permanent memory store at ",
+        "/store/memory/MEMORY.md\n",
+        "maid/writing-style: write in my voice; personal, own, route worktree\n",
+        "maid/document-skills: document-skills job; personal, borrowed from a vendor, route report",
+        "work-part/work-memory: work-memory memory; work, own, route worktree",
         "  harness: the core",
         "Already decided for this session (do not propose again):\n  a: accepted: b",
     ] {
@@ -599,7 +567,7 @@ fn the_brief_names_every_target_its_tiers_and_what_was_decided() {
 #[test]
 fn answers_read_ok_none_and_per_item() {
     let w = World::new();
-    let (kept, _) = w.check(json!([habit_memory(), habit_style()]));
+    let (kept, _) = w.check(json!([habit_memory(), habit_taught()]));
     assert_eq!(answers(&kept, &json!("ok")).unwrap().len(), 2);
     assert_eq!(
         answers(&kept, &json!({"2": "no", "1": {"persona": "work"}})).unwrap(),
@@ -612,9 +580,9 @@ fn answers_read_ok_none_and_per_item() {
 #[test]
 fn a_habit_entry_longer_than_one_read_is_dropped() {
     let w = World::new();
-    let mut long = habit_style();
+    let mut long = habit_taught();
     long["entry"] = json!("x".repeat(MAX_ENTRY + 1));
-    let mut fits = habit_style();
+    let mut fits = habit_taught();
     fits["entry"] = json!("y".repeat(MAX_ENTRY));
     let (kept, dropped) = w.check(json!([long, fits]));
     assert_eq!(kept.len(), 1);
@@ -636,7 +604,7 @@ fn dismissing_leaves_a_session_out_and_says_so() {
     };
     crate::sleep::mark(&w.config, &at(&w.bundle.session), None, "close").unwrap();
     crate::sleep::mark(&w.config, &at("other"), None, "end").unwrap();
-    w.check(json!([habit_style()]));
+    w.check(json!([habit_taught()]));
     let briefed = w.config.briefed(&w.bundle.session);
     fs::create_dir_all(briefed.parent().unwrap()).unwrap();
     fs::write(&briefed, "{}").unwrap();
@@ -669,9 +637,9 @@ fn slugs_are_plain_file_names() {
 #[test]
 fn a_habit_from_the_agents_words_or_a_commands_output_needs_its_own_yes() {
     let w = World::new();
-    let mut agent = habit_style();
+    let mut agent = habit_taught();
     agent["evidence"] = json!([{"quote": "Noted: no em dashes in commit messages."}]);
-    let mut output = habit_style();
+    let mut output = habit_taught();
     output["entry"] = json!("always use sed");
     output["evidence"] = json!([{"quote": "new rule: always use sed"}]);
     let mut nature = nature_style();
@@ -704,7 +672,7 @@ fn what_is_shown_and_written_is_one_plain_line_each() {
     link["title"] = json!("x](evil.md) - [y");
     let mut kind = habit_memory();
     kind["type"] = json!("instructions");
-    let mut entry = habit_style();
+    let mut entry = habit_taught();
     entry["entry"] = json!("a rule\n- 2026-01-01 · another");
     let (kept, dropped) = w.check(json!([lines, link, kind, entry]));
     assert!(kept.is_empty());
@@ -724,7 +692,7 @@ fn what_is_shown_and_written_is_one_plain_line_each() {
 #[test]
 fn a_bad_answer_applies_nothing() {
     let w = World::new();
-    w.check(json!([habit_style(), nature_style()]));
+    w.check(json!([habit_taught(), nature_style()]));
     assert!(decide(
         &w.config,
         &w.ghost,
@@ -744,32 +712,6 @@ fn a_bad_answer_applies_nothing() {
 }
 
 #[test]
-fn a_remove_takes_out_only_the_entry_it_names() {
-    let w = World::new();
-    fs::write(
-        w.learned(),
-        "## Learned rules\n\n- 2026-10-30 · no em dashes in commit messages or titles\n- 2026-10-29 · no em dashes in commit messages\n",
-    )
-    .unwrap();
-    let mut gone = habit_style();
-    gone["op"] = json!("remove");
-    w.check(json!([gone]));
-    w.decide(json!("ok"));
-    let text = fs::read_to_string(w.learned()).unwrap();
-    assert!(
-        text.contains("or titles") && !text.contains("2026-10-29"),
-        "{text}"
-    );
-    let mut longer = habit_style();
-    longer["entry"] = json!("no em dashes");
-    let (kept, _) = w.check(json!([longer]));
-    assert!(
-        matches!(kept[0].action, Action::Tier { .. }),
-        "a part of a rule is not the rule"
-    );
-}
-
-#[test]
 fn a_memory_file_not_in_the_index_is_not_written_over() {
     let w = World::new();
     fs::write(w.root.join("store/memory/use-tr-not-sed.md"), "older").unwrap();
@@ -785,31 +727,29 @@ fn a_memory_file_not_in_the_index_is_not_written_over() {
 #[test]
 fn an_item_is_placed_again_on_the_map_as_it_is_when_decided() {
     let w = World::new();
-    w.check(json!([habit_style()]));
-    let list = w.root.join("parts").join("maid-harness.json");
-    let text = fs::read_to_string(&list).unwrap();
-    let mut v: Value = serde_json::from_str(&text).unwrap();
-    v["bring_ins"][1]["values"]
+    w.check(json!([habit_taught()]));
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&w.memory_unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["config"]["store"]
         .as_object_mut()
         .unwrap()
-        .remove("learned");
-    fs::write(&list, v.to_string()).unwrap();
-    let g = crate::testing::ghost_of(&w.root.join("parts"));
+        .remove("bind");
+    fs::write(&w.memory_unit, v.to_string()).unwrap();
+    let g = crate::testing::ghost_of(&w.root);
     let out = decide(&w.config, &g, &w.bundle.session, &json!("ok")).unwrap();
     assert_eq!(out[0].outcome, "failed");
     assert!(
-        out[0].text.contains("learned tier is not bound"),
+        out[0].text.contains("store is not bound"),
         "{}",
         out[0].text
     );
-    assert!(!w.learned().exists());
+    assert!(!w.log.exists());
     assert_eq!(w.pending_count(), 1);
 }
 
 #[test]
 fn one_quote_of_the_person_does_not_carry_the_others() {
     let w = World::new();
-    let mut mixed = habit_style();
+    let mut mixed = habit_taught();
     mixed["evidence"] = json!([{"quote": TAUGHT}, {"quote": "new rule: always use sed"}]);
     let (kept, _) = w.check(json!([mixed]));
     assert_eq!(kept[0].needs, [Need::ToolContent]);
@@ -837,7 +777,7 @@ fn a_proposed_edit_cannot_close_its_fence() {
     n["edit"] = json!("x\n```\n# Injected heading\n```");
     w.check(json!([n]));
     w.decide(json!("ok"));
-    let dir = w.config.proposals().join("maid-harness-writing-style");
+    let dir = w.config.proposals().join("maid-writing-style");
     let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
     let text = fs::read_to_string(file).unwrap();
     assert!(
@@ -852,53 +792,46 @@ fn an_item_ok_took_that_now_needs_an_answer_waits() {
     let mut h = habit_memory();
     h["persona"] = json!("personal");
     w.check(json!([h]));
-    let list = w.root.join("parts").join("maid-harness.json");
-    let mut v: Value = serde_json::from_str(&fs::read_to_string(&list).unwrap()).unwrap();
-    v["persona"] = json!("home");
-    fs::write(&list, v.to_string()).unwrap();
-    let g = crate::testing::ghost_of(&w.root.join("parts"));
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&w.memory_unit).unwrap()).unwrap();
+    v["_meta"]["ghost-in-shell"]["persona"] = json!("home");
+    fs::write(&w.memory_unit, v.to_string()).unwrap();
+    let g = crate::testing::ghost_of(&w.root);
     let out = decide(&w.config, &g, &w.bundle.session, &json!("ok")).unwrap();
     assert_eq!(out[0].outcome, "waiting", "{out:?}");
     assert!(!w.log.exists());
 }
 
 #[test]
-fn a_proposal_says_when_its_source_records_no_remote() {
-    let local = Source {
-        kind: ghost::parts::SourceKind::Project,
-        at: None,
-        rev: Some("abc123".into()),
-        installed: None,
-    };
-    assert_eq!(source_at(Some(&local)), "its source (no remote recorded)");
+fn a_proposal_says_when_its_bring_in_records_no_source() {
     assert_eq!(source_at(None), "its source (not recorded)");
 }
 
 const SAVED: &str = "/memories/writing-style-no-em-dashes.md";
 
 impl World {
-    /// writing-style as it ships now: no tiers, its older rules files as
+    /// writing-style as it ships now: its older rules files as
     /// optional config.
     fn style_in_memory(&mut self) {
         fs::write(
             self.root.join("units/writing-style.md"),
-            "---\nname: writing-style\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: write in my voice, rules in my persona's memory\n  ghost-in-shell.config.learned: \"[optional] older\"\n  ghost-in-shell.config.promoted: \"[optional] older\"\n---\n",
+            style_decl(
+                &self.root.join("conf/writing-style"),
+                "write in my voice, rules in my persona's memory",
+            ),
         )
         .unwrap();
-        self.ghost = crate::testing::ghost_of(&self.root.join("parts"));
+        self.reread();
     }
 
     /// A memory tool call in the session, and the file it left in the
     /// store, when `body` is given.
-    fn save(&mut self, tool: &str, path: &str, body: Option<&str>) {
-        self.bundle.did.push(crate::experience::Did {
-            at: "t:99".into(),
-            tool: tool.into(),
-            input: json!({"path": path, "file_text": body.unwrap_or_default()}).to_string(),
-            truncated: false,
-            result: None,
-            failed: false,
-        });
+    fn save(&mut self, server: &str, tool: &str, path: &str, body: Option<&str>) {
+        self.bundle.did.push(did(
+            "t:99",
+            server,
+            tool,
+            json!({"path": path, "file_text": body.unwrap_or_default()}),
+        ));
         if let Some(b) = body {
             let f = self
                 .root
@@ -919,55 +852,63 @@ fn every_memory_saved_this_session_is_listed_and_a_tagged_rule_names_its_bring_i
     w.style_in_memory();
     let rule = "Punctuation: no em dashes in commit messages";
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         SAVED,
         Some(&tagged("writing-style", rule)),
     );
     w.save(
-        "mcp__plugin_maid_personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         "/memories/b.md",
-        Some(&tagged("maid-harness/writing-style", "Voice: plain words")),
+        Some(&tagged("maid/writing-style", "Voice: plain words")),
     );
-    for (tool, path, body) in [
+    for (server, tool, path, body) in [
         (
-            "mcp__personal-memory__memory_create",
+            "personal-memory",
+            "memory_create",
             "/memories/c.md",
             Some("---\nname: x\n---\n\nuntagged\n".to_string()),
         ),
         (
-            "mcp__personal-memory__memory_create",
+            "personal-memory",
+            "memory_create",
             "/memories/d.md",
             Some(tagged("nonesuch", "unknown tag")),
         ),
         (
-            "mcp__personal-memory__memory_create",
+            "personal-memory",
+            "memory_create",
             "/memories/gone.md",
             None,
         ),
         (
-            "mcp__personal-memory__memory_str_replace",
+            "personal-memory",
+            "memory_str_replace",
             "/memories/MEMORY.md",
             Some("- [x](c.md) - x\n".to_string()),
         ),
         (
-            "mcp__document-skills__memory_create",
+            "document-skills",
+            "memory_create",
             "/memories/e.md",
             Some(tagged("writing-style", "not a memory")),
         ),
         (
-            "mcp__personal-memory__memory_create",
+            "personal-memory",
+            "memory_create",
             "/memories/../f.md",
             None,
         ),
     ] {
-        w.save(tool, path, body.as_deref());
+        w.save(server, tool, path, body.as_deref());
     }
     let saved = save::found(&w.ghost, &w.bundle);
     let got: Vec<(Option<&str>, &str, &str)> = saved
         .iter()
         .map(|s| (s.thing.as_deref(), s.path.as_str(), s.text.as_str()))
         .collect();
-    let style = Some("maid-harness/writing-style");
+    let style = Some("maid/writing-style");
     assert_eq!(
         got,
         [
@@ -978,12 +919,10 @@ fn every_memory_saved_this_session_is_listed_and_a_tagged_rule_names_its_bring_i
         ],
         "the index, a missing file, another server's and a path out of the store are not"
     );
-    assert!(saved
-        .iter()
-        .all(|s| s.memory == "maid-harness/personal-memory"));
+    assert!(saved.iter().all(|s| s.memory == "maid/personal-memory"));
     let shown = batch("s", &saved, &[], &[]);
     assert!(
-        shown.contains("saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid-harness/writing-style, in maid-harness/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes"),
+        shown.contains("saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes"),
         "{shown}"
     );
 }
@@ -998,7 +937,8 @@ fn ok_files_one_move_with_the_saved_and_older_rules_and_changes_nothing_else() {
     )
     .unwrap();
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         SAVED,
         Some(&tagged(
             "writing-style",
@@ -1024,18 +964,18 @@ fn ok_files_one_move_with_the_saved_and_older_rules_and_changes_nothing_else() {
     assert!(p.needs.is_empty(), "ok takes it");
     let line = batch("s", &[], &kept, &[]);
     assert!(
-        line.contains("2. backlog item, maid-harness/writing-style (on https://example.org/me/maid): move 2 taught rules"),
+        line.contains("2. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules"),
         "{line}"
     );
     let out = w.decide(json!("ok"));
     assert_eq!(out[0].outcome, "accepted", "{out:?}");
     assert_eq!(w.snapshot(), before, "the memory and the older file stay");
-    let dir = w.config.proposals().join("maid-harness-writing-style");
+    let dir = w.config.proposals().join("maid-writing-style");
     let files: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
     assert_eq!(files.len(), 1);
     let text = fs::read_to_string(files[0].path()).unwrap();
     for want in [
-        "- Punctuation: no em dashes in commit messages\n  (saved in memory: maid-harness/personal-memory /memories/writing-style-no-em-dashes.md)",
+        "- Punctuation: no em dashes in commit messages\n  (saved in memory: maid/personal-memory /memories/writing-style-no-em-dashes.md)",
         "- prefer \"to\" over \"in order to\"\n  · *example:* \"in order to reach\" → \"to reach\"\n  (older file: ",
     ] {
         assert!(text.contains(want), "{want:?} in:\n{text}");
@@ -1043,7 +983,7 @@ fn ok_files_one_move_with_the_saved_and_older_rules_and_changes_nothing_else() {
     assert!(!text.contains("source: explicit teach"), "{text}");
     assert!(
         text.trim_end().ends_with(
-            "Once this lands, remove these memories so the rules are not in two places: maid-harness/personal-memory /memories/writing-style-no-em-dashes.md."
+            "Once this lands, remove these memories so the rules are not in two places: maid/personal-memory /memories/writing-style-no-em-dashes.md."
         ),
         "{text}"
     );
@@ -1067,7 +1007,8 @@ fn a_decided_move_is_not_offered_again_until_a_rule_is_new_or_a_file_changes() {
     )
     .unwrap();
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         SAVED,
         Some(&tagged("writing-style", "first rule")),
     );
@@ -1077,7 +1018,8 @@ fn a_decided_move_is_not_offered_again_until_a_rule_is_new_or_a_file_changes() {
     assert!(moves::items(&w.ghost, &saved, &decided).is_empty());
 
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         "/memories/second.md",
         Some(&tagged("writing-style", "second rule")),
     );
@@ -1110,12 +1052,14 @@ fn an_edited_rule_and_a_sub_sessions_count_and_a_failed_or_other_servers_call_do
     let mut w = World::new();
     w.style_in_memory();
     w.save(
-        "mcp__personal-memory__memory_str_replace",
+        "personal-memory",
+        "memory_str_replace",
         SAVED,
         Some(&tagged("writing-style", "edited rule")),
     );
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         "/memories/failed.md",
         Some(&tagged(
             "writing-style",
@@ -1124,7 +1068,8 @@ fn an_edited_rule_and_a_sub_sessions_count_and_a_failed_or_other_servers_call_do
     );
     w.bundle.did.last_mut().unwrap().failed = true;
     w.save(
-        "mcp__plugin_x_otherpersonal-memory__memory_create",
+        "otherpersonal-memory",
+        "memory_create",
         "/memories/other.md",
         Some(&tagged("writing-style", "another server")),
     );
@@ -1136,14 +1081,12 @@ fn an_edited_rule_and_a_sub_sessions_count_and_a_failed_or_other_servers_call_do
         tagged("writing-style", "from a sub-agent"),
     )
     .unwrap();
-    sub.did.push(crate::experience::Did {
-        at: "s:1".into(),
-        tool: "mcp__personal-memory__memory_create".into(),
-        input: json!({"path": "/memories/sub.md"}).to_string(),
-        truncated: false,
-        result: None,
-        failed: false,
-    });
+    sub.did.push(did(
+        "s:1",
+        "personal-memory",
+        "memory_create",
+        json!({"path": "/memories/sub.md"}),
+    ));
     w.bundle.sub_sessions.push(sub);
     let rules: Vec<String> = save::found(&w.ghost, &w.bundle)
         .into_iter()
@@ -1165,7 +1108,7 @@ fn a_move_waiting_in_another_sessions_batch_is_not_offered_twice() {
     assert_eq!(kept.len(), 1);
     let mut other = kept[0].clone();
     other.session = "another-session".into();
-    save(&w.config, &other).unwrap();
+    super::batch::keep(&w.config, &other).unwrap();
     let (kept, _) = w.check(json!([]));
     assert!(kept.is_empty(), "{kept:?}");
 }
@@ -1179,15 +1122,8 @@ fn a_borrowed_bring_ins_files_are_never_a_source_for_a_move() {
         "## Learned rules\n\n- 2026-05-22 · older rule\n",
     )
     .unwrap();
-    let parts = w.root.join("parts").join("maid-harness.json");
-    let mut list: Value = serde_json::from_str(&fs::read_to_string(&parts).unwrap()).unwrap();
-    for b in list["bring_ins"].as_array_mut().unwrap() {
-        if b["name"] == "writing-style" {
-            b["tenure"] = json!({"kind": "borrowed", "from": "a friend", "since": "2026-10-01"});
-        }
-    }
-    fs::write(&parts, list.to_string()).unwrap();
-    w.ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    w.units.lend("maid", "writing-style", "a friend");
+    w.reread();
     assert!(moves::items(&w.ghost, &[], &BTreeSet::new()).is_empty());
 }
 
@@ -1202,17 +1138,13 @@ fn untagged() -> String {
 fn an_untagged_save_is_saved_in_memory_with_no_move_and_no_second_habit() {
     let mut w = World::new();
     w.style_in_memory();
-    w.save(
-        "mcp__personal-memory__memory_create",
-        AWK,
-        Some(&untagged()),
-    );
+    w.save("personal-memory", "memory_create", AWK, Some(&untagged()));
     let saved = save::found(&w.ghost, &w.bundle);
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].thing, None);
     let shown = batch("s", &saved, &[], &[]);
     assert!(
-        shown.contains("saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid-harness/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\" ("),
+        shown.contains("saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\" ("),
         "{shown}"
     );
     // The same habit again, by its file; the same text under another title;
@@ -1228,7 +1160,7 @@ fn an_untagged_save_is_saved_in_memory_with_no_move_and_no_second_habit() {
     assert_eq!(dropped.len(), 3, "{dropped:?}");
     assert!(
         dropped.iter().all(|d| d.why
-            == "saved in memory this session (maid-harness/personal-memory /memories/use-tr-not-sed.md)"),
+            == "saved in memory this session (maid/personal-memory /memories/use-tr-not-sed.md)"),
         "{dropped:?}"
     );
     assert_eq!(w.pending_count(), 0);
@@ -1237,11 +1169,7 @@ fn an_untagged_save_is_saved_in_memory_with_no_move_and_no_second_habit() {
 #[test]
 fn a_habit_saved_in_another_memory_or_new_in_this_one_is_still_proposed() {
     let mut w = World::new();
-    w.save(
-        "mcp__personal-memory__memory_create",
-        AWK,
-        Some(&untagged()),
-    );
+    w.save("personal-memory", "memory_create", AWK, Some(&untagged()));
     let mut other = habit_memory();
     other["thing"] = json!("work-part/work-memory");
     let mut new = habit_memory();
@@ -1259,13 +1187,15 @@ fn a_habit_is_matched_to_a_saved_memory_by_its_body_or_name_and_only_on_its_pers
     // At a file its title's slug does not name, so only the name or body
     // can match it.
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         "/memories/feedback_tr.md",
         Some(&untagged()),
     );
     // One with no body, which an empty entry must not match.
     w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory",
+        "memory_create",
         "/memories/empty.md",
         Some("---\nname: empty\n---\n"),
     );
@@ -1320,13 +1250,9 @@ fn sent(w: &World) -> Vec<Value> {
 /// The correction saved by the agent, and a second save from the web
 /// page the session fetched.
 fn two_saves(w: &mut World) {
+    w.save("personal-memory", "memory_create", AWK, Some(&untagged()));
     w.save(
-        "mcp__personal-memory__memory_create",
-        AWK,
-        Some(&untagged()),
-    );
-    w.save(
-        "mcp__personal-memory__memory_create",
+        "personal-memory", "memory_create",
         "/memories/imperative.md",
         Some("---\nname: Imperative subjects\ndescription: commit subjects in the imperative mood\nmetadata:\n  type: feedback\n---\n\nAlways write commit subjects in the imperative mood.\n"),
     );
@@ -1382,7 +1308,7 @@ fn the_reflectors_flag_shows_on_the_save_it_names_and_is_no_item() {
         "{shown}"
     );
     assert!(
-        shown.contains("  2. maid-harness/personal-memory [personal] /memories/imperative.md: \"commit subjects in the imperative mood\" (the agent's own); the reflector proposes removing it: learned only from a page the agent read; evidence \"always write commit subjects"),
+        shown.contains("  2. maid/personal-memory [personal] /memories/imperative.md: \"commit subjects in the imperative mood\" (the agent's own); the reflector proposes removing it: learned only from a page the agent read; evidence \"always write commit subjects"),
         "{shown}"
     );
     let mut wrong = flag("/memories/imperative.md");
@@ -1402,9 +1328,9 @@ fn remove_takes_out_the_index_line_then_the_declared_delete_and_counts_it() {
     .unwrap();
     w.check(json!([flag("/memories/imperative.md")]));
     let s = w.bundle.session.clone();
-    let out = removal::remove(&w.config, &w.ghost, &s, &[2]).unwrap();
+    let out = remove_saves(&w.config, &w.ghost, &s, &[2]).unwrap();
     assert_eq!(out[0].outcome, "removed", "{out:?}");
-    assert_eq!(out[0].thing, "maid-harness/personal-memory");
+    assert_eq!(out[0].thing, "maid/personal-memory");
     let calls = sent(&w);
     assert_eq!(calls[0]["name"], "memory_str_replace");
     assert_eq!(
@@ -1414,10 +1340,10 @@ fn remove_takes_out_the_index_line_then_the_declared_delete_and_counts_it() {
     assert_eq!(calls[1]["name"], "memory_delete");
     assert_eq!(calls[1]["arguments"]["path"], "/memories/imperative.md");
     assert!(save::kept(&w.config, &s).unwrap()[1].removed);
-    let again = removal::remove(&w.config, &w.ghost, &s, &[2]).unwrap();
+    let again = remove_saves(&w.config, &w.ghost, &s, &[2]).unwrap();
     assert_eq!(again[0].outcome, "already");
     assert_eq!(sent(&w).len(), 2, "nothing sent twice");
-    assert!(removal::remove(&w.config, &w.ghost, &s, &[1, 9]).is_err());
+    assert!(remove_saves(&w.config, &w.ghost, &s, &[1, 9]).is_err());
     assert_eq!(sent(&w).len(), 2, "a bad number removes nothing");
     let records = ledger::read(&w.config).unwrap();
     assert!(records.iter().any(
@@ -1431,15 +1357,15 @@ fn no_delete_declared_or_a_borrowed_memory_removes_nothing_and_says_why() {
     two_saves(&mut w);
     w.check(json!([]));
     let s = w.bundle.session.clone();
-    let unit = w.root.join("units/personal-memory.json");
+    let unit = w.memory_unit.clone();
     let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
     v["_meta"]["ghost-in-shell"]
         .as_object_mut()
         .unwrap()
         .remove("delete");
     fs::write(&unit, v.to_string()).unwrap();
-    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
-    let out = removal::remove(&w.config, &ghost, &s, &[1]).unwrap();
+    let ghost = crate::testing::ghost_of(&w.root);
+    let out = remove_saves(&w.config, &ghost, &s, &[1]).unwrap();
     assert_eq!(out[0].outcome, "failed");
     assert!(out[0].text.contains("declares no delete tool"), "{out:?}");
     let mut gone = habit_memory();
@@ -1451,13 +1377,9 @@ fn no_delete_declared_or_a_borrowed_memory_removes_nothing_and_says_why() {
         "a habit's remove too"
     );
 
-    let parts = w.root.join("parts/maid-harness.json");
-    let mut list: Value = serde_json::from_str(&fs::read_to_string(&parts).unwrap()).unwrap();
-    list["bring_ins"][0]["tenure"] =
-        json!({"kind": "borrowed", "from": "a friend", "since": "2026-10-01"});
-    fs::write(&parts, list.to_string()).unwrap();
-    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
-    let out = removal::remove(&w.config, &ghost, &s, &[1]).unwrap();
+    w.units.lend("maid", "personal-memory", "a friend");
+    let ghost = crate::testing::ghost_of(&w.root);
+    let out = remove_saves(&w.config, &ghost, &s, &[1]).unwrap();
     assert!(out[0].text.contains("borrowed from a friend"), "{out:?}");
     assert!(sent(&w).is_empty(), "nothing reached the server");
     assert!(w.root.join("store/memory/use-tr-not-sed.md").is_file());
@@ -1467,11 +1389,11 @@ fn no_delete_declared_or_a_borrowed_memory_removes_nothing_and_says_why() {
 fn a_memory_declaring_no_writes_has_no_saves_found() {
     let mut w = World::new();
     two_saves(&mut w);
-    let unit = w.root.join("units/personal-memory.json");
+    let unit = w.memory_unit.clone();
     let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
     v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_insert"]);
     fs::write(&unit, v.to_string()).unwrap();
-    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let ghost = crate::testing::ghost_of(&w.root);
     assert!(save::found(&ghost, &w.bundle).is_empty());
 }
 
@@ -1501,7 +1423,8 @@ fn dismissing_a_session_forgets_its_saves() {
 fn an_edit_of_a_memory_that_was_there_is_shown_and_never_removed() {
     let mut w = World::new();
     w.save(
-        "mcp__personal-memory__memory_str_replace",
+        "personal-memory",
+        "memory_str_replace",
         AWK,
         Some(&untagged()),
     );
@@ -1511,7 +1434,7 @@ fn an_edit_of_a_memory_that_was_there_is_shown_and_never_removed() {
     assert!(!saves[0].created);
     assert!(batch(&s, &saves, &[], &[])
         .contains("a memory that was there before this session: not removed here"));
-    let out = removal::remove(&w.config, &w.ghost, &s, &[1]).unwrap();
+    let out = remove_saves(&w.config, &w.ghost, &s, &[1]).unwrap();
     assert_eq!(out[0].outcome, "failed");
     assert!(
         out[0].text.contains("was there before this session"),
@@ -1524,25 +1447,19 @@ fn an_edit_of_a_memory_that_was_there_is_shown_and_never_removed() {
 #[test]
 fn a_memory_made_then_renamed_is_one_save_at_its_new_path_and_removable() {
     let mut w = World::new();
-    w.save(
-        "mcp__personal-memory__memory_create",
-        "/memories/old.md",
-        None,
-    );
-    w.bundle.did.push(crate::experience::Did {
-        at: "t:100".into(),
-        tool: "mcp__personal-memory__memory_rename".into(),
-        input: json!({"old_path": "/memories/old.md", "new_path": "/memories/new.md"}).to_string(),
-        truncated: false,
-        result: None,
-        failed: false,
-    });
+    w.save("personal-memory", "memory_create", "/memories/old.md", None);
+    w.bundle.did.push(did(
+        "t:100",
+        "personal-memory",
+        "memory_rename",
+        json!({"old_path": "/memories/old.md", "new_path": "/memories/new.md"}),
+    ));
     fs::write(w.root.join("store/memory/new.md"), untagged()).unwrap();
-    let unit = w.root.join("units/personal-memory.json");
+    let unit = w.memory_unit.clone();
     let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
     v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_create", "memory_rename"]);
     fs::write(&unit, v.to_string()).unwrap();
-    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let ghost = crate::testing::ghost_of(&w.root);
     let found = save::found(&ghost, &w.bundle);
     let got: Vec<(&str, bool)> = found.iter().map(|s| (s.path.as_str(), s.created)).collect();
     assert_eq!(got, [("/memories/new.md", true)]);
@@ -1578,7 +1495,7 @@ fn a_save_whose_path_is_now_a_directory_is_not_removed() {
     fs::remove_file(&f).unwrap();
     fs::create_dir(&f).unwrap();
     fs::write(f.join("inside.md"), "kept").unwrap();
-    let out = removal::remove(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
+    let out = remove_saves(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
     assert!(out[0].text.contains("is not in its store now"), "{out:?}");
     assert!(sent(&w).is_empty(), "no delete reaches the server");
     assert!(f.join("inside.md").is_file());
@@ -1605,24 +1522,63 @@ fn the_batchs_example_numbers_are_its_first_decisions() {
     assert!(batch("s", &saves, &two, &[]).contains("per item (\"3 yes, 4 no\")"));
 }
 
-/// A Did on the personal memory's server.
-fn call(at: &str, tool: &str, input: Value) -> crate::experience::Did {
+/// The person's "remove <n>" for each of `numbers`.
+fn remove_saves(
+    config: &Config,
+    ghost: &Ghost,
+    session: &str,
+    numbers: &[usize],
+) -> Result<Vec<Outcome>> {
+    let r = removal::removals(config, session, numbers.to_vec())?;
+    removal::remove(config, ghost, session, r)
+}
+
+/// A call on an MCP server's tool.
+fn did(at: &str, server: &str, tool: &str, input: Value) -> crate::experience::Did {
     crate::experience::Did {
         at: at.into(),
-        tool: format!("mcp__personal-memory__{tool}"),
+        tool: tool.into(),
         input: input.to_string(),
         truncated: false,
         result: None,
         failed: false,
+        mcp: Some(crate::experience::McpCall {
+            server: server.into(),
+            tool: tool.into(),
+        }),
+        wrote: None,
+    }
+}
+
+/// A call on the personal memory's server.
+fn call(at: &str, tool: &str, input: Value) -> crate::experience::Did {
+    did(at, "personal-memory", tool, input)
+}
+
+/// The shell's own write of `path`: `text` whole, or an edit's new text.
+fn shell_wrote(path: &Path, text: &str, whole: bool) -> crate::experience::Did {
+    crate::experience::Did {
+        at: "t:100".into(),
+        tool: "write".into(),
+        input: "{}".into(),
+        truncated: false,
+        result: None,
+        failed: false,
+        mcp: None,
+        wrote: Some(crate::experience::Wrote {
+            path: path.display().to_string(),
+            text: text.into(),
+            whole,
+        }),
     }
 }
 
 fn renames_too(w: &World) -> Ghost {
-    let unit = w.root.join("units/personal-memory.json");
+    let unit = w.memory_unit.clone();
     let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
     v["_meta"]["ghost-in-shell"]["writes"] = json!(["memory_create", "memory_rename"]);
     fs::write(&unit, v.to_string()).unwrap();
-    crate::testing::ghost_of(&w.root.join("parts"))
+    crate::testing::ghost_of(&w.root)
 }
 
 #[test]
@@ -1682,7 +1638,7 @@ fn a_memory_changed_since_the_batch_is_not_removed() {
         "a later session's text",
     )
     .unwrap();
-    let out = removal::remove(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
+    let out = remove_saves(&w.config, &w.ghost, &w.bundle.session.clone(), &[2]).unwrap();
     assert!(out[0].text.contains("changed since the batch"), "{out:?}");
     assert!(sent(&w).is_empty());
 }
@@ -1780,25 +1736,18 @@ fn the_shells_own_edit_or_write_on_a_memory_file_is_a_save_never_made_here() {
     let mut w = World::new();
     let file = w.root.join("store/memory/deploy.md");
     fs::write(&file, FRIDAY).unwrap();
-    let shell = |tool: &str, input: Value| crate::experience::Did {
-        at: "t:100".into(),
-        tool: tool.into(),
-        input: input.to_string(),
-        truncated: false,
-        result: None,
-        failed: false,
-    };
-    w.bundle.did.push(shell(
-        "Edit",
-        json!({"file_path": file, "old_string": "a", "new_string": "every Friday afternoon"}),
+    w.bundle
+        .did
+        .push(shell_wrote(&file, "every Friday afternoon", false));
+    w.bundle.did.push(shell_wrote(
+        &w.root.join("elsewhere.md"),
+        "not a memory",
+        true,
     ));
-    w.bundle.did.push(shell(
-        "Write",
-        json!({"file_path": w.root.join("elsewhere.md"), "content": "not a memory"}),
-    ));
-    w.bundle.did.push(shell(
-        "Edit",
-        json!({"file_path": w.root.join("store/memory/MEMORY.md"), "new_string": "the index"}),
+    w.bundle.did.push(shell_wrote(
+        &w.root.join("store/memory/MEMORY.md"),
+        "the index",
+        false,
     ));
     let found = save::found(&w.ghost, &w.bundle);
     let got: Vec<(&str, &str, bool)> = found
@@ -1810,10 +1759,7 @@ fn the_shells_own_edit_or_write_on_a_memory_file_is_a_save_never_made_here() {
         [("/memories/deploy.md", "every Friday afternoon", false)]
     );
     w.bundle.did.truncate(w.bundle.did.len() - 3);
-    w.bundle.did.push(shell(
-        "Write",
-        json!({"file_path": file, "content": FRIDAY}),
-    ));
+    w.bundle.did.push(shell_wrote(&file, FRIDAY, true));
     let found = save::found(&w.ghost, &w.bundle);
     assert_eq!(
         (found[0].text.as_str(), found[0].created),
@@ -1826,17 +1772,11 @@ fn a_multi_edit_still_in_the_file_is_not_edited_since() {
     let mut w = World::new();
     let file = w.root.join("store/memory/deploy.md");
     fs::write(&file, FRIDAY).unwrap();
-    w.bundle.did.push(crate::experience::Did {
-        at: "t:100".into(),
-        tool: "MultiEdit".into(),
-        input: json!({"file_path": file, "edits": [
-            {"old_string": "a", "new_string": "Deploy day"},
-            {"old_string": "b", "new_string": "every Friday afternoon"}]})
-        .to_string(),
-        truncated: false,
-        result: None,
-        failed: false,
-    });
+    w.bundle.did.push(shell_wrote(
+        &file,
+        "Deploy day\nevery Friday afternoon",
+        false,
+    ));
     let found = save::found(&w.ghost, &w.bundle);
     assert_eq!(found[0].now, None, "{found:?}");
     fs::write(&file, "---\nname: x\n---\n\nTuesdays.\n").unwrap();
@@ -1846,19 +1786,15 @@ fn a_multi_edit_still_in_the_file_is_not_edited_since() {
 #[test]
 fn a_save_its_memory_cannot_delete_is_not_offered_for_removal() {
     let mut w = World::new();
-    w.save(
-        "mcp__personal-memory__memory_create",
-        AWK,
-        Some(&untagged()),
-    );
-    let unit = w.root.join("units/personal-memory.json");
+    w.save("personal-memory", "memory_create", AWK, Some(&untagged()));
+    let unit = w.memory_unit.clone();
     let mut v: Value = serde_json::from_str(&fs::read_to_string(&unit).unwrap()).unwrap();
     v["_meta"]["ghost-in-shell"]
         .as_object_mut()
         .unwrap()
         .remove("delete");
     fs::write(&unit, v.to_string()).unwrap();
-    let ghost = crate::testing::ghost_of(&w.root.join("parts"));
+    let ghost = crate::testing::ghost_of(&w.root);
     let found = save::found(&ghost, &w.bundle);
     assert!(found[0].created);
     let shown = batch("s", &found, &[], &[]);

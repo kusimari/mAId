@@ -26,14 +26,14 @@ The brief names:
   `<file>:<line>` in the transcript, which you may Read for the full
   text;
 - the **targets**: each bring-in as `<part>/<name>`, its job, persona,
-  own or borrowed, route, and its tiers with where they are; and
+  own or borrowed, route, and for a memory its store and index; and
   `harness`;
 - what this session **already decided**: do not propose it again;
 - what this session **saved in memory**: each save's memory, path, where
   its call is, its text, and where the core counts it came from (your
   words, the agent's own, or tool or web content).
 
-Read a target's tier files or memory index before proposing a habit for
+Read a target's memory index before proposing a habit for
 it, so you never propose what is already there, and so you see what a
 new habit would contradict.
 
@@ -41,7 +41,7 @@ new habit would contradict.
 
 - **Corrections:** the person told the agent it was wrong, or redid its
   work. Each one is a `corrections` entry, and usually a habit.
-- **Rules the person taught:** a bring-in's habit, in its local tier.
+- **Rules the person taught:** a habit in the persona's memory.
 - **Saved already:** anything the session already saved to a persona's
   memory is listed by the core, and a taught rule gets its move into the
   bring-in: propose no habit for it.
@@ -82,11 +82,9 @@ Each finding:
 - `thing`: a target from the brief (`<part>/<name>`, or `harness`). For a
   persona habit, the persona's memory target; leave it out only when you
   cannot tell which memory, and give `persona` instead.
-- `kind`: `habit` (a memory or a tier entry: written once the person
+- `kind`: `habit` (a memory: written once the person
   says yes) or `nature` (a change to a bring-in, a skill or the harness:
   only proposed, on its source).
-- `tier`: for a habit, `local` (a bring-in's pending rules) or
-  `permanent` (a persona memory, or a bring-in's promoted rules).
 - `op`: `add` (the default) or `remove`.
 - `persona`: who it is for, when you know. When `thing` is a memory
   target, its persona is the persona: leave `guess` out. Set `guess:

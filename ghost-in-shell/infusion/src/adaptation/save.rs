@@ -1,21 +1,16 @@
-//! Save: one memory the session saved to a persona's memory, through a
-//! tool its declaration names in `writes`, or by the shell's own file
-//! edit or write on a file the memory serves, that is in its store now. It
-//! is shown as the call wrote it, and as it is now when that differs. The
-//! agent saves freely during the session; at the batch each save is shown,
-//! numbered before the decisions, with its origin and the person's words
-//! that led to it, and kept per session so the person can remove it later.
-//! See project.md "My harness", Adaptation, "Saved in memory".
+//! A memory the session saved to a persona's memory, shown at the batch and
+//! kept per session so the person can remove it later. See project.md
+//! "My harness", Adaptation, "Saved in memory".
 
 use super::removal::Removal;
 use super::save_origin::{self, SaveOrigin};
-use super::{id, is_memory, resolve};
-use crate::experience::{squash, Bundle};
+use super::{id, resolve};
+use crate::experience::{squash, Bundle, McpCall, Wrote};
 use crate::expression::delivery::check_id;
 use crate::files::write_atomic;
 use anyhow::{Context, Result};
 use ghost::config::Config;
-use ghost::environment::{contained, index_of};
+use ghost::memory::Memory;
 use ghost::{BringIn, Ghost};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +19,6 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-/// One memory this session saved.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Save {
     /// Its number in the batch; the decisions come after the saves.
@@ -32,10 +26,10 @@ pub struct Save {
     /// The bring-in a tagged rule is for (`<part>/<name>`); none for a
     /// memory with no tag, or a tag no declared bring-in has.
     pub thing: Option<String>,
-    /// The memory it is in (`<part>/<name>`), and its persona.
+    /// `<part>/<name>`.
     pub memory: String,
     pub persona: Option<String>,
-    /// The memory tool's path, `/memories/...`.
+    /// `/memories/...`.
     pub path: String,
     /// What the call wrote: a tagged rule's body, else the memory's
     /// description, name or first line, or an edit's new text.
@@ -48,10 +42,9 @@ pub struct Save {
     pub name: Option<String>,
     #[serde(skip)]
     pub body: String,
-    /// The tool call that saved it, `<file>:<line>`.
+    /// `<file>:<line>` of the call that saved it.
     pub at: String,
     pub origin: SaveOrigin,
-    /// The person's words that led to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// The session made the memory; else it edited one that was there,
@@ -65,10 +58,8 @@ pub struct Save {
     /// Its text's hash at the batch: a remove takes only what was shown.
     #[serde(default)]
     pub hash: String,
-    /// The reflector's proposal to remove it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removal: Option<Removal>,
-    /// The person removed it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
 }
@@ -80,36 +71,21 @@ impl Save {
     }
 }
 
-/// The memory a tool call changes, when it is a write or the delete its
-/// declaration names, on its own server: `mcp__<name>__<tool>`, or a
-/// plugin's `mcp__plugin_<p>_<name>__<tool>`; and whether it deletes.
-fn written_by<'a>(ghost: &'a Ghost, tool: &str) -> Option<(&'a BringIn, bool)> {
-    let (server, call) = tool.strip_prefix("mcp__")?.split_once("__")?;
+/// Only a declared write or delete, on the memory's own server, counts.
+fn written_by<'a>(ghost: &'a Ghost, call: &McpCall) -> Option<(&'a BringIn, bool)> {
     ghost.bring_ins.iter().find_map(|b| {
         let d = b
             .declaration()
-            .filter(|_| is_memory(b) && on_server(server, &b.name))?;
-        if d.delete.as_deref() == Some(call) {
+            .filter(|_| b.is_memory() && b.name == call.server)?;
+        if d.delete.as_deref() == Some(call.tool.as_str()) {
             Some((b, true))
         } else {
-            d.writes.iter().any(|w| w == call).then_some((b, false))
+            d.writes.contains(&call.tool).then_some((b, false))
         }
     })
 }
 
-/// A plugin's server is `plugin_<plugin>_<name>`: the name must follow a
-/// plugin name and its `_`, so `plugin_x_otherpersonal-memory` is not
-/// `personal-memory`.
-fn on_server(server: &str, memory: &str) -> bool {
-    server == memory
-        || server
-            .strip_prefix("plugin_")
-            .and_then(|p| p.strip_suffix(memory))
-            .is_some_and(|p| p.len() > 1 && p.ends_with('_'))
-}
-
-/// Every memory a declared write in the session or its sub-sessions saved,
-/// that is in its store now, once each, numbered from 1.
+/// Only memories still in their store, once each, numbered from 1.
 pub fn found(ghost: &Ghost, bundle: &Bundle) -> Vec<Save> {
     let (mut made, mut unsure) = (BTreeSet::new(), BTreeSet::new());
     created_in(ghost, bundle, &mut made, &mut unsure);
@@ -122,72 +98,48 @@ pub fn found(ghost: &Ghost, bundle: &Bundle) -> Vec<Save> {
     out
 }
 
-/// One declared write or delete that did not fail: its memory, the memory
-/// tool's command, its input, where the call is, and whether it deletes.
+/// Memory, tool, input, call place, and whether it deletes.
 type Write<'a> = (&'a BringIn, &'a str, Value, &'a str, bool);
 
-/// Each declared write or delete of `bundle` that did not fail, in order,
-/// and each of the shell's own file edits and writes on a memory's file.
 fn writes<'a>(ghost: &'a Ghost, bundle: &'a Bundle) -> Vec<Write<'a>> {
     bundle
         .did
         .iter()
         .filter(|d| !d.failed)
         .filter_map(|d| {
-            let input = serde_json::from_str::<Value>(&d.input).ok()?;
-            if let Some((m, deletes)) = written_by(ghost, &d.tool) {
-                let call = d.tool.rsplit_once("__")?.1;
-                return Some((m, call, input, d.at.as_str(), deletes));
+            if let Some(call) = &d.mcp {
+                let (m, deletes) = written_by(ghost, call)?;
+                let input = serde_json::from_str::<Value>(&d.input).ok()?;
+                return Some((m, call.tool.as_str(), input, d.at.as_str(), deletes));
             }
-            let (m, input) = file_write(ghost, &d.tool, &input)?;
+            let (m, input) = file_write(ghost, d.wrote.as_ref()?)?;
             Some((m, d.tool.as_str(), input, d.at.as_str(), false))
         })
         .collect()
 }
 
-/// Claude Code's own `Edit`, `MultiEdit` or `Write` on a file a memory
-/// serves, as that memory's write: its `/memories/...` path and the text
-/// it put there. It never counts as made by the session, since a write may
-/// replace a file that was there.
-fn file_write<'a>(ghost: &'a Ghost, tool: &str, input: &Value) -> Option<(&'a BringIn, Value)> {
-    let text = match tool {
-        "Write" => input["content"].as_str()?.to_string(),
-        "Edit" => input["new_string"].as_str()?.to_string(),
-        "MultiEdit" => input["edits"]
-            .as_array()?
-            .iter()
-            .filter_map(|e| e["new_string"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => return None,
-    };
-    let at = Path::new(input["file_path"].as_str()?);
+/// The shell's own write of a memory's file never counts as made by the
+/// session, since it may replace a file that was there.
+fn file_write<'a>(ghost: &'a Ghost, wrote: &Wrote) -> Option<(&'a BringIn, Value)> {
+    let at = Path::new(&wrote.path);
     if !at.is_absolute() || at.components().any(|c| c == Component::ParentDir) {
         return None;
     }
+    let key = match wrote.whole {
+        true => "file_text",
+        false => "new_str",
+    };
     ghost
         .bring_ins
         .iter()
-        .filter(|b| is_memory(b))
+        .filter(|b| b.is_memory())
         .find_map(|m| {
-            let (_, index) = index_of(m)?.ok()?;
-            let dir = index.parent()?;
-            let rel = at
-                .strip_prefix(dir)
-                .ok()
-                .or_else(|| at.strip_prefix(dir.canonicalize().ok()?).ok())?;
-            let path = format!("/memories/{}", rel.to_str()?);
-            file_of(m, &path)?;
-            let key = match tool {
-                "Write" => "file_text",
-                _ => "new_str",
-            };
-            Some((m, serde_json::json!({"path": path, key: text})))
+            let path = Memory::of(m)?.ok()?.path_of(at)?;
+            Some((m, serde_json::json!({"path": path, key: wrote.text})))
         })
 }
 
-/// Whether `file` still holds an edit's new text: whole, or each of its
-/// lines, since a `MultiEdit`'s edits need not be next to each other.
+/// Line by line too, since one write's edits need not be next to each other.
 fn holds(file: &str, new: &str) -> bool {
     let file = squash(file);
     file.contains(&squash(new))
@@ -198,8 +150,6 @@ fn holds(file: &str, new: &str) -> bool {
             .all(|l| file.contains(&l))
 }
 
-/// What a memory text says in its line: a tagged rule's body and its
-/// bring-in, else its description, name or first line.
 fn said(ghost: &Ghost, text: &str) -> (Option<String>, String) {
     match tagged(text).and_then(|(t, r)| Some((resolve(ghost, &t)?, r))) {
         Some((b, rule)) => (Some(id(b)), rule),
@@ -209,11 +159,10 @@ fn said(ghost: &Ghost, text: &str) -> (Option<String>, String) {
 
 type Paths = BTreeSet<(String, String)>;
 
-/// The memories the session made (`made`): a `memory_create` that did not
-/// fail (it fails on a file that is there), followed through its renames.
-/// A path a delete names, or a rename from a path not made here, goes in
-/// `unsure`, and is not counted made: so is any such path whose order
-/// against a sub-session's calls cannot be told.
+/// Made means a `memory_create` that did not fail (it fails on a file that is
+/// there), followed through its renames. A deleted path, or a rename from a
+/// path not made here, goes in `unsure`, since its order against a
+/// sub-session's calls cannot be told.
 fn created_in(ghost: &Ghost, bundle: &Bundle, made: &mut Paths, unsure: &mut Paths) {
     for (m, call, input, _, deletes) in writes(ghost, bundle) {
         let key = |k: &str| input[k].as_str().map(|p| (id(m), p.to_string()));
@@ -259,7 +208,6 @@ fn found_into(
         }
         let (name, body) = parts(&file);
         let (thing, current) = said(ghost, &file);
-        // What the call wrote: a whole file, or an edit's new text.
         let (text, origin_text, still) = match (
             input["file_text"].as_str(),
             input["new_str"].as_str().or(input["insert_text"].as_str()),
@@ -310,36 +258,14 @@ fn found_into(
     }
 }
 
-/// A memory file's path in the store the server serves as `/memories`
-/// (the index's dir), when the path stays in it and is not the index.
-pub fn file_of(m: &BringIn, path: &str) -> Option<PathBuf> {
-    let rel = path.strip_prefix("/memories/")?;
-    if !Path::new(rel)
-        .components()
-        .all(|c| matches!(c, Component::Normal(_)))
-    {
-        return None;
-    }
-    let (store, index) = index_of(m)?.ok()?;
-    let dir = index.parent()?.strip_prefix(&store).ok()?.to_path_buf();
-    let file = contained(&store, &dir.join(rel)).ok()?;
-    // The index lists memories; it is not one.
-    if Some(Path::new(rel).as_os_str()) == index.file_name() {
-        return None;
-    }
-    Some(file)
-}
-
-/// A memory text's hash, as a save keeps it.
 pub fn hash(text: &str) -> String {
     format!("{:016x}", crate::expression::delivery::fnv1a(text))
 }
 
 fn in_store(m: &BringIn, path: &str) -> Option<String> {
-    ghost::contract::read_small(&file_of(m, path)?).ok()
+    ghost::contract::read_small(&Memory::of(m)?.ok()?.file_of(path)?).ok()
 }
 
-/// A memory's `metadata.bring-in` tag and its body.
 fn tagged(text: &str) -> Option<(String, String)> {
     let parsed = gray_matter::Matter::<gray_matter::engine::YAML>::new()
         .parse::<Value>(text)
@@ -349,7 +275,6 @@ fn tagged(text: &str) -> Option<(String, String)> {
     (!body.is_empty()).then_some((tag, body))
 }
 
-/// A memory's frontmatter and body.
 fn split(text: &str) -> (Value, String) {
     match gray_matter::Matter::<gray_matter::engine::YAML>::new().parse::<Value>(text) {
         Ok(p) => (p.data.unwrap_or_default(), p.content),
@@ -357,7 +282,6 @@ fn split(text: &str) -> (Value, String) {
     }
 }
 
-/// A memory's name and trimmed body.
 fn parts(text: &str) -> (Option<String>, String) {
     let (data, body) = split(text);
     (
@@ -366,8 +290,6 @@ fn parts(text: &str) -> (Option<String>, String) {
     )
 }
 
-/// What an untagged memory says in one line: its description, its name,
-/// or its body's first line.
 fn summary(text: &str) -> String {
     let (data, body) = split(text);
     ["description", "name"]
@@ -385,7 +307,7 @@ fn at(config: &Config, session: &str) -> Result<PathBuf> {
     Ok(config.state.join("saves").join(format!("{session}.json")))
 }
 
-/// Keep a session's saves as the batch numbered them, replacing any.
+/// Replaces any kept before.
 pub fn keep(config: &Config, session: &str, saves: &[Save]) -> Result<()> {
     let at = at(config, session)?;
     if saves.is_empty() {
@@ -395,7 +317,6 @@ pub fn keep(config: &Config, session: &str, saves: &[Save]) -> Result<()> {
         .with_context(|| format!("cannot write {}", at.display()))
 }
 
-/// A session's saves, as its last batch numbered them.
 pub fn kept(config: &Config, session: &str) -> Result<Vec<Save>> {
     let at = at(config, session)?;
     match fs::read_to_string(&at) {
@@ -422,17 +343,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_plugins_server_name_must_end_in_the_memorys_whole_name() {
-        assert!(on_server("personal-memory", "personal-memory"));
-        assert!(on_server("plugin_maid_personal-memory", "personal-memory"));
-        assert!(!on_server(
-            "plugin_x_otherpersonal-memory",
-            "personal-memory"
-        ));
-        assert!(!on_server("plugin__personal-memory", "personal-memory"));
-    }
-
-    #[test]
     fn an_untagged_memory_says_its_description_then_name_then_first_line() {
         assert_eq!(summary("---\nname: n\ndescription: d\n---\nbody\n"), "d");
         assert_eq!(summary("---\nname: n\n---\nbody\n"), "n");
@@ -445,7 +355,6 @@ mod tests {
         let config = Config {
             state: d.path().join("state"),
             candidates: true,
-            old_names: vec![],
         };
         let s = Save {
             n: 2,

@@ -1,9 +1,5 @@
 //! Candidates: what may bear on a turn, gathered by code with a wide net
-//! and judged by the model already in the session (D1). Memories whose
-//! title or hook shares a word with the prompt, with what the fitting
-//! bring-ins are for, or with what the prompt's named files are; and the
-//! turn bring-ins that nearly fit. Each is one line, under one line saying
-//! they are candidates, not instructions. See the initiative spec
+//! and judged by the model already in the session. See the initiative spec
 //! `harness-core`, "Who does what" (D1), and project.md, "Expression".
 
 use crate::call::Item;
@@ -44,9 +40,8 @@ const LANGUAGES: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Candidate {
-    /// A memory that may bear on the turn.
     Memory(Memory),
-    /// A turn bring-in that nearly fits: its part, name and job.
+    /// A turn bring-in that nearly fits.
     Near {
         part: String,
         name: String,
@@ -54,8 +49,6 @@ pub enum Candidate {
     },
 }
 
-/// Where the net is cast: the acting persona, the bring-ins that fit and
-/// those that nearly fit, and whether to cast it wide.
 #[derive(Clone, Copy)]
 pub struct Net<'a> {
     pub acting: Option<&'a str>,
@@ -64,13 +57,10 @@ pub struct Net<'a> {
     pub widen: bool,
 }
 
-/// The turn's candidates, memories first: at most `MEMORIES` memories of
-/// the acting persona's (every persona's when none is known), picked by
-/// `selector`, and at most `NEAR` near fits whose fit the session was not
-/// `told`. With `widen` off, memories are matched on the prompt's own
-/// words only, and no near fit is offered. The caps count candidates the
-/// session already holds, so the same prompt again never brings up the
-/// next-ranked one.
+/// Memories are the acting persona's, or every persona's when none is
+/// known. With `widen` off, memories match the prompt's own words only and
+/// no near fit is offered. The caps count candidates the session already
+/// holds, so the same prompt again never brings up the next-ranked one.
 pub fn gather(
     ghost: &Ghost,
     prompt: &str,
@@ -110,8 +100,8 @@ pub fn gather(
     out
 }
 
-/// The words of what the work is about: each fitting bring-in's job and
-/// signal phrases, and the language of each file the prompt names.
+/// Each fitting bring-in's job and signal phrases, and the language of
+/// each file the prompt names.
 fn about(fits: &[&BringIn], prompt: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for d in fits.iter().filter_map(|b| b.declaration()) {
@@ -164,7 +154,6 @@ impl Candidate {
     }
 }
 
-/// The line that says what the candidates under it are.
 pub fn framing() -> Item {
     Item {
         id: FRAMING.into(),
@@ -184,6 +173,7 @@ fn near_id(part: &str, name: &str) -> String {
 mod tests {
     use super::*;
     use crate::expression::select::Lookup;
+    use ghost::testing::{bound, Fixture};
     use serde_json::json;
     use std::fs;
     use tempfile::TempDir;
@@ -191,32 +181,22 @@ mod tests {
     /// A ghost with one persona: turn skills of `(name, job, jobs signal)`
     /// and a memory whose index is `index`.
     fn ghost(dir: &Path, skills: &[(&str, &str, &str)], index: &str) -> Ghost {
-        let mut bring_ins = vec![];
+        let f = Fixture::new(dir);
         for (name, job, jobs) in skills {
-            let unit = dir.join(format!("units/{name}/SKILL.md"));
-            fs::create_dir_all(unit.parent().unwrap()).unwrap();
-            fs::write(&unit, format!("---\nname: {name}\ndescription: d\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: {job}\n  ghost-in-shell.signals.jobs: {jobs}\n---\n")).unwrap();
-            bring_ins.push(json!({"name": name, "unit": {"standard": "skill", "path": unit}}));
+            f.skill_with("home", name, &format!("  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: {job}\n  ghost-in-shell.signals.jobs: {jobs}\n"));
         }
         let store = dir.join("store");
         fs::create_dir_all(store.join("memory")).unwrap();
         fs::write(store.join("memory/MEMORY.md"), index).unwrap();
-        let decl = json!({"contract": 1, "scope": "session", "job": "memory",
+        let decl = json!({"contract": 1, "scope": "session", "job": "memory", "persona": "personal",
             "config": {"store": {"about": "s"}, "index": {"about": "i"}},
-            "state": {"permanent": "store", "promote": "off"}});
-        fs::write(
-            dir.join("server.json"),
-            json!({"name": "m", "_meta": {"ghost-in-shell": decl}}).to_string(),
-        )
-        .unwrap();
-        bring_ins.push(
-            json!({"name": "memory", "unit": {"standard": "mcp", "path": dir.join("server.json")},
-            "values": {"store": store, "index": "memory/MEMORY.md"}}),
+            "state": {"permanent": "store"}});
+        f.server(
+            "home",
+            "memory",
+            bound(decl, json!({"store": store, "index": "memory/MEMORY.md"})),
         );
-        fs::create_dir_all(dir.join("parts")).unwrap();
-        let v = json!({"format": 1, "part": "home", "harnesses": {}, "persona": "personal", "bring_ins": bring_ins});
-        fs::write(dir.join("parts/home.json"), v.to_string()).unwrap();
-        crate::testing::ghost_of(&dir.join("parts"))
+        crate::testing::ghost_of(dir)
     }
 
     fn lines(c: &[Candidate]) -> Vec<String> {

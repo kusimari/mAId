@@ -1,12 +1,10 @@
-//! Recall: the few memories that may bear on a turn, under a cap, offered
-//! as candidates (`Candidate`). Memories come from every bring-in with a
-//! memory index (project.md, Memory); which of them may bear on the turn
-//! is a `Selector`'s call, so the cheap lookup here can give way to a
-//! local model with no change to its callers. See the initiative spec
+//! Recall: the few memories that may bear on a turn, offered as candidates.
+//! Which ones is a `Selector`'s call, so the cheap lookup can give way to a
+//! local model with no change to callers. See the initiative spec
 //! `harness-core`, "Who does what" (D1).
 
 use crate::expression::fit::words;
-use ghost::environment::{contained, index_of};
+use ghost::memory;
 use ghost::Ghost;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -71,52 +69,31 @@ pub fn memories(ghost: &Ghost, persona: Option<&str>) -> (Vec<Memory>, Vec<(Stri
         if persona.is_some() && b.persona.as_deref() != persona {
             continue;
         }
-        let (store, index) = match index_of(b) {
+        let m = match memory::Memory::of(b) {
             None => continue,
             Some(Err(why)) => {
                 bad.push((b.name.clone(), why));
                 continue;
             }
-            Some(Ok(p)) => p,
+            Some(Ok(m)) => m,
         };
-        let Ok(text) = ghost::contract::read_small(&index) else {
-            continue;
-        };
-        let dir = index.parent().unwrap_or(&store);
-        for line in text.lines() {
-            let Some((title, file, hook)) = entry(line) else {
-                continue;
-            };
-            let Ok(rel) = dir.strip_prefix(&store).map(|d| d.join(file)) else {
-                continue;
-            };
-            match contained(&store, &rel) {
-                Ok(file) => out.push(Memory {
-                    persona: b.persona.clone(),
-                    bring_in: b.name.clone(),
-                    title: title.into(),
-                    hook: hook.into(),
-                    file,
-                }),
-                Err(_) => bad.push((b.name.clone(), format!("memory {file} leaves its store"))),
-            }
-        }
+        let (entries, why) = m.entries();
+        bad.extend(why.into_iter().map(|w| (b.name.clone(), w)));
+        out.extend(entries.into_iter().map(|e| Memory {
+            persona: b.persona.clone(),
+            bring_in: b.name.clone(),
+            title: e.title,
+            hook: e.hook,
+            file: e.file,
+        }));
     }
     (out, bad)
-}
-
-/// `- [Title](file.md) - hook`.
-fn entry(line: &str) -> Option<(&str, &str, &str)> {
-    let rest = line.trim().strip_prefix("- [")?;
-    let (title, rest) = rest.split_once("](")?;
-    let (file, rest) = rest.split_once(')')?;
-    let hook = rest.trim().trim_start_matches(['-', '—', ':']).trim();
-    Some((title, file, hook))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ghost::testing::bound;
     use serde_json::json;
     use std::fs;
     use tempfile::TempDir;
@@ -127,17 +104,9 @@ mod tests {
 
     impl Fixture {
         fn new() -> Fixture {
-            let dir = TempDir::new().unwrap();
-            let decl = json!({"contract": 1, "scope": "session", "job": "memory",
-                "config": {"store": {"about": "s"}, "index": {"about": "i"}},
-                "state": {"permanent": "store", "promote": "off"}});
-            fs::write(
-                dir.path().join("server.json"),
-                json!({"name": "m", "_meta": {"ghost-in-shell": decl}}).to_string(),
-            )
-            .unwrap();
-            fs::create_dir_all(dir.path().join("parts")).unwrap();
-            Fixture { dir }
+            Fixture {
+                dir: TempDir::new().unwrap(),
+            }
         }
 
         /// A part of `persona` with a memory on `store`, its index bound
@@ -146,20 +115,19 @@ mod tests {
             let store = self.dir.path().join(format!("{name}-store"));
             fs::create_dir_all(store.join("memory")).unwrap();
             fs::write(store.join("memory/MEMORY.md"), lines).unwrap();
-            let v = json!({"format": 1, "part": name, "harnesses": {}, "persona": persona,
-                "bring_ins": [{"name": format!("{name}-memory"),
-                    "unit": {"standard": "mcp", "path": self.dir.path().join("server.json")},
-                    "values": {"store": store, "index": index}}]});
-            fs::write(
-                self.dir.path().join(format!("parts/{name}.json")),
-                v.to_string(),
-            )
-            .unwrap();
+            let decl = json!({"contract": 1, "scope": "session", "job": "memory", "persona": persona,
+                "config": {"store": {"about": "s"}, "index": {"about": "i"}},
+                "state": {"permanent": "store"}});
+            ghost::testing::Fixture::new(self.dir.path()).server(
+                name,
+                &format!("{name}-memory"),
+                bound(decl, json!({"store": store, "index": index})),
+            );
             store
         }
 
         fn ghost(&self) -> Ghost {
-            crate::testing::ghost_of(&self.dir.path().join("parts"))
+            crate::testing::ghost_of(self.dir.path())
         }
     }
 
@@ -309,5 +277,26 @@ mod tests {
             titles(&picked.select(&Query::default(), &all, 1)),
             ["Release notes style"]
         );
+    }
+
+    #[test]
+    fn a_memory_with_no_index_is_ready_and_gives_no_candidates() {
+        let f = Fixture::new();
+        let store = f.dir.path().join("store");
+        fs::create_dir_all(&store).unwrap();
+        let decl = json!({"contract": 1, "scope": "session", "job": "memory", "persona": "personal",
+            "config": {"store": {"about": "s"}}, "state": {"permanent": "store"}});
+        ghost::testing::Fixture::new(f.dir.path()).server(
+            "home",
+            "home-memory",
+            bound(decl, json!({"store": store})),
+        );
+        let g = f.ghost();
+        assert!(g.bring_ins[0].is_memory());
+        assert_eq!(
+            ghost::environment::readiness(&g.bring_ins[0], &Default::default()),
+            ghost::environment::Readiness::Ready
+        );
+        assert_eq!(memories(&g, None), (vec![], vec![]));
     }
 }

@@ -1,16 +1,8 @@
 //! The bring-in contract: what a bring-in declares about itself, carried in
-//! its standard's own extension slot under the `ghost-in-shell` namespace, so
-//! the unit stays a plain unit of its standard. See project.md "My harness".
-//!
-//! - an Agent Skill: frontmatter `metadata`, a flat string map, so each
-//!   field is its own `ghost-in-shell.<field>` key;
-//! - a plugin manifest: `extensions["ghost-in-shell"]`, a JSON object;
-//! - an MCP server manifest (`server.json`): `_meta["ghost-in-shell"]`, the same.
-//!
-//! A slot under the old namespace (`old_name::NAME`) is read when the new
-//! one holds nothing, and marked so.
+//! its standard's own extension slot so the unit stays a plain unit of its
+//! standard. See project.md "My harness".
 
-use crate::old_name;
+use crate::markdown;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -19,11 +11,10 @@ use std::path::Path;
 
 pub const NAMESPACE: &str = crate::NAME;
 
-/// The contract version this ghost reads. A declaration of any other, or
-/// of none, is refused.
+/// A declaration of any other version, or of none, is refused.
 pub const CONTRACT: u64 = 1;
 
-/// The standard a unit follows, which says where its slot is.
+/// Says where a unit's slot is.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Standard {
@@ -53,7 +44,6 @@ pub struct Signals {
     pub files: Vec<String>,
 }
 
-/// One config key a bring-in needs bound per environment or part.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
 pub struct Key {
     #[serde(default)]
@@ -63,52 +53,38 @@ pub struct Key {
     pub secret: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
-    /// Where its value comes from where the unit runs: `arg:<flag>` (the
-    /// registered argument after the flag), `command` (the registered
-    /// command and arguments), `env:<NAME>` (the registered environment),
-    /// `value:<text>` or `path:<template>` (`$NAME`, `${NAME:-default}`).
+    /// `arg:<flag>` (the registered argument after the flag), `command`
+    /// (the registered command and arguments), `env:<NAME>`, `value:<text>`
+    /// or `path:<template>` (`$NAME`, `${NAME:-default}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bind: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum Promote {
-    Auto,
-    #[default]
-    Propose,
-    Off,
-}
-
-/// Which config keys hold the bring-in's local and permanent memory.
+/// Names config keys, not paths.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
 pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permanent: Option<String>,
-    #[serde(default)]
-    pub promote: Promote,
 }
 
 impl State {
     pub fn keys(&self) -> impl Iterator<Item = &str> {
-        self.local.iter().chain(&self.permanent).map(String::as_str)
+        self.permanent.iter().map(String::as_str)
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct Declaration {
-    /// The contract version it follows.
     pub contract: u64,
-    /// The bring-in's name, where its standard's name is not it.
+    /// Set where its standard's name is not the bring-in's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub scope: Scope,
     pub job: String,
     #[serde(default)]
     pub signals: Signals,
-    /// A pointer to the few lines that come first while it applies.
+    /// A `<file>#<anchor>` pointer to the few lines that come first while
+    /// it applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,34 +93,25 @@ pub struct Declaration {
     pub config: BTreeMap<String, Key>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<State>,
-    /// Commands that must be on PATH for it to be ready.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
-    /// Where the work's own record is, for a turn bring-in that knows:
-    /// `<file glob>#<heading slug>`, each relative to the session's location.
+    /// `<file glob>#<heading slug>`, relative to the session's location.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub record: Vec<String>,
-    /// On a memory bring-in only: the persona it remembers for.
+    /// On a memory bring-in only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persona: Option<String>,
-    /// On a memory bring-in only: the tools of its server that change its
-    /// store, which is how a save the agent makes is found.
+    /// On a memory bring-in only: how a save the agent makes is found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub writes: Vec<String>,
-    /// On a memory bring-in only: the tool of its server that removes a
-    /// memory, which a save the person removes goes through.
+    /// On a memory bring-in only: a save the person removes goes through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete: Option<String>,
-    /// Where a change to it is proposed. On a plugin, its standard
-    /// `repository` field when the slot names none.
+    /// On a plugin, its standard `repository` field when the slot names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
-    /// Read under the old namespace.
-    #[serde(skip)]
-    pub under_old_name: bool,
 }
 
-/// What a unit's slot holds.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "lowercase", tag = "is")]
 pub enum Slot {
@@ -155,8 +122,7 @@ pub enum Slot {
     },
 }
 
-/// Read the declaration from the unit at `path`. `Err` says why the unit or
-/// its declaration could not be read.
+/// `Err` says why the unit or its declaration could not be read.
 pub fn read(standard: Standard, path: &Path) -> Result<Slot, String> {
     if !path.is_absolute() {
         return Err(format!("{} is not an absolute path", path.display()));
@@ -169,11 +135,8 @@ pub fn read(standard: Standard, path: &Path) -> Result<Slot, String> {
     }
 }
 
-/// The lines a `rules` pointer names, read from the unit at `unit`. A
-/// pointer is `<file>#<anchor>`: `file` relative to the unit's dir (never
-/// absolute, never through `..`), `anchor` a heading's slug as GitHub makes
-/// it. The rules are that heading's section, up to the next heading of the
-/// same or a higher level; headings inside fenced code do not count.
+/// `file` is relative to the unit's dir, never absolute or through `..`;
+/// `anchor` is a heading's slug as GitHub makes it.
 pub fn rules(unit: &Path, pointer: &str) -> Result<String, String> {
     let (file, anchor) = pointer
         .split_once('#')
@@ -191,83 +154,16 @@ pub fn rules(unit: &Path, pointer: &str) -> Result<String, String> {
     section(&path, anchor)
 }
 
-/// The section of the markdown file at `path` under the heading whose slug
-/// is `anchor`, as `rules` reads it.
 pub fn section(path: &Path, anchor: &str) -> Result<String, String> {
     let text = read_small(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    // The open fence's marker and length: only a run of the same marker,
-    // at least as long, closes it.
-    let mut fence: Option<(char, usize)> = None;
-    let mut section: Option<(usize, Vec<&str>)> = None;
-    for line in text.lines() {
-        let heading = fence.is_none().then(|| heading(line)).flatten();
-        if let Some((c, n)) = fence_of(line) {
-            match fence {
-                None => fence = Some((c, n)),
-                Some((open, len)) if c == open && n >= len => fence = None,
-                Some(_) => {}
-            }
-        }
-        match (&mut section, heading) {
-            (Some((level, _)), Some((l, _))) if l <= *level => break,
-            (Some((_, lines)), _) => lines.push(line),
-            (None, Some((l, t))) if slug(t) == anchor => section = Some((l, vec![line])),
-            (None, _) => {}
-        }
-    }
-    let (_, lines) =
-        section.ok_or_else(|| format!("no heading #{anchor} in {}", path.display()))?;
-    Ok(lines.join("\n").trim_end().to_string())
-}
-
-/// Up to three leading spaces, which markdown still reads as column 0.
-fn unindent(line: &str) -> Option<&str> {
-    let indent = line.bytes().take_while(|b| *b == b' ').count();
-    (indent <= 3).then(|| &line[indent..])
-}
-
-/// A fence line's marker and run length: three or more backticks or
-/// tildes.
-fn fence_of(line: &str) -> Option<(char, usize)> {
-    let t = unindent(line)?;
-    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let n = t.chars().take_while(|x| *x == c).count();
-    (n >= 3).then_some((c, n))
-}
-
-/// `## Title` (closing `#`s dropped) as (2, "Title"); anything else is not
-/// a heading.
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let line = unindent(line)?;
-    let level = line.bytes().take_while(|b| *b == b'#').count();
-    let rest = line.get(level..)?;
-    if !(1..=6).contains(&level) || !(rest.is_empty() || rest.starts_with(' ')) {
-        return None;
-    }
-    let title = rest.trim();
-    let closed = title.trim_end_matches('#');
-    match closed.is_empty() || closed.ends_with(' ') {
-        true => Some((level, closed.trim_end())),
-        false => Some((level, title)),
-    }
-}
-
-/// GitHub's heading anchor: lowercase, only letters, digits, spaces, `-`
-/// and `_` kept, each space a `-`.
-pub fn slug(title: &str) -> String {
-    title
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
-        .map(|c| if c == ' ' { '-' } else { c })
-        .collect()
+    markdown::section(&text, anchor)
+        .ok_or_else(|| format!("no heading #{anchor} in {}", path.display()))
 }
 
 /// A manifest is a small regular file. Anything else (a FIFO, a device, a
 /// huge file) would stall or swell the hook that reads it.
 const MAX_MANIFEST: u64 = 1 << 20;
 
-/// A file read whole, when it is a regular file of at most 1 MiB.
 pub fn read_small(path: &Path) -> std::io::Result<String> {
     use std::io::{Error, Read};
     if !fs::metadata(path)?.is_file() {
@@ -283,22 +179,24 @@ pub fn read_small(path: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// A URL or `{ "url" }`.
+pub fn repository(manifest: &Value) -> Option<&str> {
+    let r = &manifest["repository"];
+    r.as_str().or_else(|| r["url"].as_str())
+}
+
 fn from_manifest(text: &str, slot_name: &str) -> Result<Slot, String> {
-    let v: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
+    let mut v: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
     let description = v["description"].as_str().map(str::to_string);
-    let slot = match (&v[slot_name][NAMESPACE], &v[slot_name][old_name::NAME]) {
-        (Value::Null, Value::Null) => return Ok(Slot::Undeclared { description }),
-        (Value::Null, old) => parse(old.clone(), old_name::NAME)?,
-        (decl, _) => parse(decl.clone(), NAMESPACE)?,
+    let decl = v.get_mut(slot_name).and_then(|s| s.get_mut(NAMESPACE));
+    let slot = match decl.map(Value::take).unwrap_or_default() {
+        Value::Null => return Ok(Slot::Undeclared { description }),
+        decl => parse(decl)?,
     };
     if slot_name != "extensions" {
         return Ok(slot);
     }
-    // A plugin's standard `repository` field, a URL or `{ "url" }`.
-    let standard = v["repository"]
-        .as_str()
-        .or_else(|| v["repository"]["url"].as_str());
-    Ok(match (slot, standard) {
+    Ok(match (slot, repository(&v)) {
         (Slot::Declared(mut d), Some(r)) if d.repository.is_none() => {
             d.repository = Some(r.into());
             Slot::Declared(d)
@@ -306,10 +204,6 @@ fn from_manifest(text: &str, slot_name: &str) -> Result<Slot, String> {
         (slot, _) => slot,
     })
 }
-
-/// A skill's keys under one namespace: the namespace, its key prefix, and
-/// each field with its value.
-type Under = (&'static str, String, Vec<(String, Value)>);
 
 fn from_skill(text: &str) -> Result<Slot, String> {
     #[derive(Deserialize)]
@@ -323,47 +217,26 @@ fn from_skill(text: &str) -> Result<Slot, String> {
         .map_err(|e| format!("frontmatter: {e}"))?
         .data
         .ok_or("no frontmatter")?;
-    let metadata = front.metadata.unwrap_or_default();
-    let under = |namespace: &'static str| {
-        let prefix = format!("{namespace}.");
-        let ours: Vec<(String, Value)> = metadata
-            .iter()
-            .filter_map(|(k, v)| k.strip_prefix(&prefix).map(|f| (f.to_string(), v.clone())))
-            .collect();
-        (!ours.is_empty()).then_some((namespace, prefix, ours))
-    };
-    let names_contract = |found: &Option<Under>| {
-        found
-            .as_ref()
-            .is_some_and(|(_, _, ours)| ours.iter().any(|(k, _)| k == "contract"))
-    };
-    // The new namespace, unless only the old one names a contract: an old
-    // declaration with one new key added still reads, and its new keys are
-    // dropped. A manifest's slot is one object, so there the new one wins
-    // whole.
-    let (new, old) = (under(NAMESPACE), under(old_name::NAME));
-    let chosen = match !names_contract(&new) && names_contract(&old) {
-        true => old,
-        false => new.or(old),
-    };
-    let Some((namespace, prefix, ours)) = chosen else {
+    let prefix = format!("{NAMESPACE}.");
+    let flat = front
+        .metadata
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix(&prefix)?.to_string(), v)))
+        .map(|(field, v)| match v {
+            Value::String(s) => Ok((field, s)),
+            _ => Err(format!("metadata {prefix}{field} is not a string")),
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+    if flat.is_empty() {
         return Ok(Slot::Undeclared {
             description: front.description,
         });
-    };
-    let mut flat = BTreeMap::new();
-    for (field, v) in ours {
-        let Value::String(s) = v else {
-            return Err(format!("metadata {prefix}{field} is not a string"));
-        };
-        flat.insert(field, s);
     }
-    parse(unflatten(&flat), namespace)
+    parse(unflatten(&flat))
 }
 
-/// The flat skill keys as the object a plugin or server manifest carries.
-/// Keys this reader does not know are dropped, as the object form ignores
-/// unknown fields.
+/// Unknown keys are dropped, as the object form ignores unknown fields.
 fn unflatten(flat: &BTreeMap<String, String>) -> Value {
     let list = |s: &str| -> Value {
         s.split(',')
@@ -432,22 +305,20 @@ fn key_of(value: &str) -> Value {
     json!({ "about": rest.trim_end(), "secret": secret, "optional": optional })
 }
 
-/// The declaration found under `namespace`.
-fn parse(decl: Value, namespace: &str) -> Result<Slot, String> {
+fn parse(decl: Value) -> Result<Slot, String> {
     if !decl.is_object() {
-        return Err(format!("the {namespace} declaration is not an object"));
+        return Err(format!("the {NAMESPACE} declaration is not an object"));
     }
     match &decl["contract"] {
-        Value::Null => return Err(format!("the {namespace} declaration names no contract")),
+        Value::Null => return Err(format!("the {NAMESPACE} declaration names no contract")),
         Value::Number(n) if n.as_u64() == Some(CONTRACT) => {}
         other => {
             let why = format!("follows contract {other}, which this ghost does not know");
-            return Err(format!("the {namespace} declaration {why}"));
+            return Err(format!("the {NAMESPACE} declaration {why}"));
         }
     }
-    let mut d: Declaration =
-        serde_json::from_value(decl).map_err(|e| format!("the {namespace} declaration: {e}"))?;
-    d.under_old_name = namespace == old_name::NAME;
+    let d: Declaration =
+        serde_json::from_value(decl).map_err(|e| format!("the {NAMESPACE} declaration: {e}"))?;
     if let Some(state) = &d.state {
         if let Some(k) = state.keys().find(|k| !d.config.contains_key(*k)) {
             return Err(format!("state names {k:?}, which is not a config key"));
@@ -507,9 +378,7 @@ mod tests {
                 ),
             ]),
             state: Some(State {
-                local: Some("store".into()),
-                permanent: None,
-                promote: Promote::Auto,
+                permanent: Some("store".into()),
             }),
             requires: vec!["git".into(), "python".into()],
             record: vec!["specs/*.md#handoff".into(), "docs/*.md#handoff".into()],
@@ -517,7 +386,6 @@ mod tests {
             writes: vec!["memory_create".into(), "memory_insert".into()],
             delete: Some("memory_delete".into()),
             repository: Some("https://example.org/me/kit".into()),
-            under_old_name: false,
         }
     }
 
@@ -527,7 +395,7 @@ mod tests {
         let p = write(
             &dir,
             "SKILL.md",
-            "---\nname: s\ndescription: d\nmetadata:\n  other.key: kept out\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.persona: personal\n  ghost-in-shell.repository: https://example.org/me/kit\n  ghost-in-shell.bind.store: arg:--store\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: memory for the personal persona\n  ghost-in-shell.signals.jobs: recall, save\n  ghost-in-shell.rules: SKILL.md#rules\n  ghost-in-shell.package: pensieve\n  ghost-in-shell.config.store: the persona's store\n  ghost-in-shell.config.token: \"[secret] [optional] a sync token\"\n  ghost-in-shell.state.local: store\n  ghost-in-shell.state.promote: auto\n  ghost-in-shell.requires: git, python\n  ghost-in-shell.record: specs/*.md#handoff, docs/*.md#handoff\n  ghost-in-shell.writes: memory_create, memory_insert\n  ghost-in-shell.delete: memory_delete\n  ghost-in-shell.future: ignored\n---\nbody\n",
+            "---\nname: s\ndescription: d\nmetadata:\n  other.key: kept out\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.persona: personal\n  ghost-in-shell.repository: https://example.org/me/kit\n  ghost-in-shell.bind.store: arg:--store\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: memory for the personal persona\n  ghost-in-shell.signals.jobs: recall, save\n  ghost-in-shell.rules: SKILL.md#rules\n  ghost-in-shell.package: pensieve\n  ghost-in-shell.config.store: the persona's store\n  ghost-in-shell.config.token: \"[secret] [optional] a sync token\"\n  ghost-in-shell.state.permanent: store\n  ghost-in-shell.requires: git, python\n  ghost-in-shell.record: specs/*.md#handoff, docs/*.md#handoff\n  ghost-in-shell.writes: memory_create, memory_insert\n  ghost-in-shell.delete: memory_delete\n  ghost-in-shell.future: ignored\n---\nbody\n",
         );
         assert_eq!(declared(read(Standard::Skill, &p)), full());
     }
@@ -548,79 +416,6 @@ mod tests {
         );
         assert_eq!(declared(read(Standard::Plugin, &plugin)), full());
         assert_eq!(declared(read(Standard::Mcp, &server)), full());
-    }
-
-    #[test]
-    fn each_slot_under_the_old_name_is_read_and_marked() {
-        let dir = TempDir::new().unwrap();
-        let old = Declaration {
-            under_old_name: true,
-            ..full()
-        };
-        let decl = serde_json::to_value(full()).unwrap();
-        let skill = write(
-            &dir,
-            "SKILL.md",
-            "---\nname: s\ndescription: d\nmetadata:\n  my-harness.contract: \"1\"\n  my-harness.scope: turn\n  my-harness.job: j\n---\n",
-        );
-        let plugin = write(
-            &dir,
-            "plugin.json",
-            &json!({"name": "p", "extensions": {"my-harness": decl}}).to_string(),
-        );
-        let server = write(
-            &dir,
-            "server.json",
-            &json!({"name": "s", "_meta": {"my-harness": decl}}).to_string(),
-        );
-        let d = declared(read(Standard::Skill, &skill));
-        assert!(
-            d.under_old_name && d.scope == Scope::Turn && d.job == "j",
-            "{d:?}"
-        );
-        assert_eq!(declared(read(Standard::Plugin, &plugin)), old);
-        assert_eq!(declared(read(Standard::Mcp, &server)), old);
-        let err = read(
-            Standard::Skill,
-            &write(&dir, "two.md", "---\nname: s\nmetadata:\n  my-harness.contract: \"2\"\n  my-harness.scope: turn\n  my-harness.job: j\n---\n"),
-        )
-        .unwrap_err();
-        assert!(err.starts_with("the my-harness declaration"), "{err}");
-    }
-
-    #[test]
-    fn an_old_skill_declaration_with_a_new_key_added_reads_under_the_old_name() {
-        let dir = TempDir::new().unwrap();
-        let skill = write(
-            &dir,
-            "SKILL.md",
-            "---\nname: s\ndescription: d\nmetadata:\n  my-harness.contract: \"1\"\n  my-harness.scope: turn\n  my-harness.job: old\n  ghost-in-shell.bind.x: value:y\n---\n",
-        );
-        let d = declared(read(Standard::Skill, &skill));
-        assert!(d.under_old_name && d.job == "old", "{d:?}");
-    }
-
-    #[test]
-    fn the_new_name_wins_over_the_old_one() {
-        let dir = TempDir::new().unwrap();
-        let skill = write(
-            &dir,
-            "SKILL.md",
-            "---\nname: s\ndescription: d\nmetadata:\n  my-harness.contract: \"1\"\n  my-harness.scope: session\n  my-harness.job: old\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: new\n---\n",
-        );
-        let old = json!({"contract": 1, "scope": "session", "job": "old"});
-        let new = json!({"contract": 1, "scope": "turn", "job": "new"});
-        let server = write(
-            &dir,
-            "server.json",
-            &json!({"name": "s", "_meta": {"my-harness": old, "ghost-in-shell": new}}).to_string(),
-        );
-        for d in [
-            declared(read(Standard::Skill, &skill)),
-            declared(read(Standard::Mcp, &server)),
-        ] {
-            assert!(!d.under_old_name && d.job == "new", "{d:?}");
-        }
     }
 
     #[test]
@@ -688,7 +483,7 @@ mod tests {
             ("a.md", "---\nname: s\nmetadata:\n  ghost-in-shell.scope: 3\n---\n", "not a string"),
             ("b.md", "---\nname: s\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: always\n  ghost-in-shell.job: j\n---\n", "declaration"),
             ("c.md", "---\nname: s\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.job: j\n---\n", "scope"),
-            ("d.md", "---\nname: s\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: j\n  ghost-in-shell.state.local: nowhere\n---\n", "not a config key"),
+            ("d.md", "---\nname: s\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: j\n  ghost-in-shell.state.permanent: nowhere\n---\n", "not a config key"),
         ];
         for (file, text, why) in cases {
             let err = read(Standard::Skill, &write(&dir, file, text)).unwrap_err();
@@ -715,7 +510,7 @@ mod tests {
             "# s\n\n## Output rule 0 — announce, always\n\nfirst\n\n````\n```\n## not a heading\n````\n\n### inner\n\nkept\n\n  ## Next ##\n\nlater\n",
         );
         assert_eq!(
-            slug("Output rule 0 — announce, always"),
+            markdown::slug("Output rule 0 — announce, always"),
             "output-rule-0--announce-always"
         );
         assert_eq!(
