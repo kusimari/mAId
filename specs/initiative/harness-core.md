@@ -223,6 +223,18 @@ Two choices follow from this split (user's ruling, 2026-11-04):
   model in the hook (latency on every prompt and a model to install; the
   selector's interface keeps it open); a hosted model from the hook (money
   and latency on every prompt).
+- **How memory candidates read a memory: through its index file**
+  *(user's decision, 2026-12-05)*. The ghost's code reads the memory's
+  index file from disk, one line per memory (title and hook), at the
+  location the memory's declaration names, and offers matching titles;
+  the agent opens a memory through the memory's own interface. No model
+  call is made. An index file is an optional part of the contract: a
+  memory that exposes one gets candidates, one that does not gets none
+  and still works. Not taken: calling the memory's own search tool on
+  every prompt (works for any memory, but a server call inside the hook's
+  time limit on every prompt; the path to take when a memory with no
+  index file arrives); no candidates (the agent searches memory itself,
+  which the paid runs showed it does).
 - **D2. Reinforce on change, and again once drifted.** A short form goes
   again when the fit changes, after a number of turns, or when the last
   copy is far back; code decides from the delivery record. Not taken: once,
@@ -255,6 +267,7 @@ shell that does not know it ignores it.
 | `state` | none, or which config keys hold its local and permanent tiers and the promotion rule; a bring-in that keeps what it learns in persona memory declares none and says so in its `job` | genome, selector, adaptation |
 | `requires` | what must be present for it to be ready | environment |
 | `persona` | on a memory bring-in only: the persona it remembers for; a part's persona is the one its memory declares | genome, route |
+| `index` | optional, on a memory bring-in: the config key whose value is its index file (one line per memory: title and hook), read for candidates; without it the memory gets none | expression |
 | `repository` | where a change to it is proposed; on a plugin, its standard `repository` field; the plugin's content-hash version stands as its revision, and a proposal carries it with the install date | adaptation |
 | `name` | a plugin's own bring-in name, where the plugin's name is not it (the adapter: `claude-adapter`) | genome |
 | `contract` | the contract version the declaration follows; an unknown one is refused, and named | everything |
@@ -1185,3 +1198,6 @@ this initiative.
   libraries for MCP, markdown, dates and atomic writes · stream 19. Open:
   how memory suggestions read a memory (its index file, its own search
   tool, or none)
+- Ruling (user, 2026-12-05): memory candidates read the memory's index
+  file, an optional part of the contract; written inline in Concept "Who
+  does what"
