@@ -738,6 +738,7 @@ may bear on the work, whatever the agent loaded earlier.
 | 16 | drift-measure | from the final Macro run: drift is measured on the conversation, not Claude Code's own bookkeeping entries, so the short form does not go again on nearly every prompt; `ghost install --dry-run` | 15 | merged |
 | 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | dropped: superseded by 18; branch kept for reference |
 | 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | merged |
+| 19 | simplify | the core brought to what the design needs (the conformance review's steps 1-10), every feature kept; comments only for decisions; an idiomatic pass; well-maintained libraries for MCP, markdown, dates and atomic writes | 18 | running |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
@@ -1178,3 +1179,9 @@ this initiative.
   conformance review and a simplify stream bring the core down to what
   the concept needs, and the PR carries a review guide from each design
   section to the few files and lines that hold it
+- Ruling (user, 2026-12-05): keep save tracking, the ledger summary and
+  the dry run; simplify to what the design needs, with comments only for
+  decisions the code cannot show, an idiomatic pass, and well-maintained
+  libraries for MCP, markdown, dates and atomic writes · stream 19. Open:
+  how memory suggestions read a memory (its index file, its own search
+  tool, or none)
