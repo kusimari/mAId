@@ -109,13 +109,13 @@ slice its job needs. Anything larger stays behind a pointer.
 ### Update: adaptation, with the person's guards
 
 - A separate reflector, which knows how this harness is put together,
-  reads the experience and finds what should change: persona memories, a
-  bring-in's own memory, stores, bring-ins, and the harness loop itself,
+  reads the experience and finds what should change: persona memories,
+  stores, bring-ins, and the harness loop itself,
   the reflector included. Removing something is a change like any other.
 - **Guards, set by the person whose ghost it is:**
   - every finding names what it changes and quotes its evidence; a
     habit's evidence is the person's own words;
-  - **habits** (a persona's or a bring-in's memory) are written on the
+  - **habits** (a persona's memory; memory is always persona memory) are written on the
     person's yes, each one line they read whole;
   - the session saves to memory freely, in any mode of the shell;
     reflection judges what went to memory: each save is shown, can be
@@ -705,11 +705,17 @@ may bear on the work, whatever the agent loaded earlier.
   edge cases), or through the shell's ask or deny permission rules (a
   shell's bypass mode skips ask rules; deny needs a hold tool and an
   answer path). The cost accepted: a wrong save sits in the store until
-  reflection. *Built (stream 18):* a memory declares `writes` and `delete`;
-  only a memory the session made is removed, an edit of one that was there
-  is shown, never deleted; the shell's own Edit, MultiEdit and Write on a
-  store file count as saves; a Bash write is not seen (backlog
-  `held-saves-file-writes`);
+  reflection. *How reflection knows what went to memory (user's decision,
+  2026-12-06):* the session keeps a **save journal**. When a tool a memory
+  declares in `writes` or `delete` succeeds, the shell's after-tool hook
+  appends what was called and what it answered to the session's journal;
+  reflection reads the journal, never the memory's files or index. A save
+  is shown as the journal recorded it, and "remove" goes back through the
+  memory's own declared delete. *Not taken:* finding saves by reading the
+  transcript and the memory's files (stream 18: needed the store's
+  location and file shape, and grew renames, "edited since" and hashes).
+  A write that bypasses the memory's tools (the shell editing its files)
+  is not seen (backlog `held-saves-file-writes`);
 - writing-style's taught rules live in persona memory and move into the
   skill by proposal *(user's ruling)*.
 
@@ -764,6 +770,7 @@ may bear on the work, whatever the agent loaded earlier.
 | 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | dropped: superseded by 18; branch kept for reference |
 | 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | merged |
 | 19 | simplify | the core brought to what the design needs (the conformance review's steps 1-10), every feature kept; comments only for decisions; an idiomatic pass; well-maintained libraries for MCP, markdown, dates and atomic writes | 18 | merged |
+| 20 | rewrite | the core rewritten from the design so it is simple to review: adaptation with a save journal (after-tool hook) instead of reading the memory's files; the Claude records reader; whatever else is over its line budget | 19 | running |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
@@ -1213,3 +1220,10 @@ this initiative.
 - Ruling (user, 2026-12-05): memory candidates read the memory's index
   file, an optional part of the contract; written inline in Concept "Who
   does what"
+- Ruling (user, 2026-12-06): rewrite the core so its implementation is
+  simple enough to review and check; the MCP SDK's cost is fine; more paid
+  runs are fine. Reflection learns what went to memory from a save journal
+  the session keeps (the after-tool hook on the memory's declared write
+  and delete tools), not from knowing where the memory stores its index.
+  Memory is always persona memory; "a bring-in's own memory" is gone from
+  the design · stream 20
