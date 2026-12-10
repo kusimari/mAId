@@ -1,0 +1,20 @@
+[package]
+name = "ghost"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+gray_matter = "0.3"
+jiff = { version = "1", default-features = false, features = ["std"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[features]
+# The fixture units other crates' tests build on.
+testing = []
+
+[dev-dependencies]
+tempfile = "3"
