@@ -186,6 +186,11 @@ feature specs (123 lines in all).
   names where the unquoted arguments live after the move, and
   `zombie-verbs-from-any-directory` is new.
 
+- 2026-12-18 · after closure: the root's mode-verb shortcuts were removed
+  (`062c5d1`, user's ruling; `just ci` passed), and zombie and ghost verbs
+  were made to work from any directory (`f2736e0`; `just ci` 724 passed,
+  rollback 69 checks; backlog zombie-verbs-from-any-directory removed).
+
 ## Decision Log
 
 - Closed feature specs: their current-state sections (Brief,
