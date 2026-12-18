@@ -474,7 +474,9 @@ mkdir -p "$th2"
 # declared by hand.
 ghost_state=$th2/.local/state/ghost-in-shell
 mkdir -p "$ghost_state/pending" "$th2/.claude/skills/garden"
-echo '{}' >"$ghost_state/pending/old.json"
+# One session's batch with one item waiting.
+echo '{"session": "old", "saves": [], "items": [{"n": 1, "finding": {"kind": "nature", "change": "c"}, "target": null, "persona": null, "action": {"is": "unplaced"}}]}' \
+  >"$ghost_state/pending/old.json"
 printf -- '---\nname: garden\ndescription: d\nmetadata:\n  ghost-in-shell.contract: "1"\n  ghost-in-shell.repository: https://example.org/me/garden\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: tend the garden\n---\n' \
   >"$th2/.claude/skills/garden/SKILL.md"
 dirprofile=$work/dirstate/maid/profile

@@ -1,11 +1,14 @@
-//! A memory bring-in: one that declares a permanent tier, its store. A memory
-//! with no index works and gives no candidates. See project.md "The memory index".
+//! A memory bring-in: one that declares a permanent tier, its store, and
+//! optionally an index of one line per memory, read for candidates. A
+//! memory with no index works and gives none. See project.md "The memory
+//! index".
 
+use crate::contract::read_small;
 use crate::BringIn;
 use std::path::{Component, Path, PathBuf};
 
-/// The root the memory's server serves the index's dir under, which every
-/// memory tool path names.
+/// The dir the memory's server serves, the index's, as every tool path
+/// names it.
 pub const ROOT: &str = "/memories";
 
 pub struct Memory<'a> {
@@ -32,49 +35,38 @@ impl BringIn {
 }
 
 impl<'a> Memory<'a> {
-    /// `None` unless its store is bound; `Err` when its index would leave
-    /// the store.
+    /// `None` unless its store is bound; `Err` when its index would leave it.
     pub fn of(b: &'a BringIn) -> Option<Result<Memory<'a>, String>> {
         let store = PathBuf::from(b.value(b.store_key()?)?);
-        let index = match b.value("index") {
-            None => None,
-            Some(rel) => match contained(&store, Path::new(rel)) {
-                Ok(index) => Some(index),
-                Err(e) => return Some(Err(format!("index: {e}"))),
-            },
+        let index = b.value("index").map(|rel| contained(&store, Path::new(rel)));
+        let index = match index.transpose() {
+            Ok(index) => index,
+            Err(e) => return Some(Err(format!("index: {e}"))),
         };
-        Some(Ok(Memory {
-            bring_in: b,
-            store,
-            index,
-        }))
+        Some(Ok(Memory { bring_in: b, store, index }))
     }
 
-    /// The server serves the index's dir as `/memories`.
-    pub fn dir(&self) -> Option<&Path> {
+    fn dir(&self) -> Option<&Path> {
         self.index.as_deref()?.parent()
     }
 
     /// `None` also when the index is not written yet.
-    pub fn index_text(&self) -> Option<String> {
-        crate::contract::read_small(self.index.as_deref()?).ok()
+    fn index_text(&self) -> Option<String> {
+        read_small(self.index.as_deref()?).ok()
     }
 
+    /// The index's lines, and why any is left out.
     pub fn entries(&self) -> (Vec<Entry>, Vec<String>) {
-        let (mut out, mut bad) = (vec![], vec![]);
         let (Some(text), Some(dir)) = (self.index_text(), self.dir()) else {
-            return (out, bad);
+            return (vec![], vec![]);
         };
+        let Ok(rel) = dir.strip_prefix(&self.store) else {
+            return (vec![], vec![]);
+        };
+        let (mut out, mut bad) = (vec![], vec![]);
         for (title, file, hook) in text.lines().filter_map(entry) {
-            let Ok(rel) = dir.strip_prefix(&self.store).map(|d| d.join(file)) else {
-                continue;
-            };
-            match contained(&self.store, &rel) {
-                Ok(file) => out.push(Entry {
-                    title: title.into(),
-                    hook: hook.into(),
-                    file,
-                }),
+            match contained(&self.store, &rel.join(file)) {
+                Ok(file) => out.push(Entry { title: title.into(), hook: hook.into(), file }),
                 Err(_) => bad.push(format!("memory {file} leaves its store")),
             }
         }
@@ -82,49 +74,33 @@ impl<'a> Memory<'a> {
     }
 
     pub fn holds(&self, slug: &str) -> bool {
-        self.index_text()
-            .is_some_and(|t| line_of(&t, &format!("{slug}.md")).is_some())
+        self.index_text().is_some_and(|t| line_of(&t, &format!("{slug}.md")).is_some())
     }
 
-    /// Only when it stays in the dir the server serves and is not the index.
+    /// A `/memories/...` path as a file in the store, when it stays in the
+    /// dir the server serves and is not the index.
     pub fn file_of(&self, path: &str) -> Option<PathBuf> {
-        let rel = path.strip_prefix(ROOT)?.strip_prefix('/')?;
-        if !Path::new(rel)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
-        {
+        let rel = Path::new(path.strip_prefix(ROOT)?.strip_prefix('/')?);
+        if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
             return None;
         }
-        let dir = self.dir()?.strip_prefix(&self.store).ok()?;
-        let file = contained(&self.store, &dir.join(rel)).ok()?;
+        let file =
+            contained(&self.store, &self.dir()?.strip_prefix(&self.store).ok()?.join(rel)).ok()?;
         (Some(file.as_path()) != self.index.as_deref()).then_some(file)
-    }
-
-    pub fn path_of(&self, file: &Path) -> Option<String> {
-        let dir = self.dir()?;
-        let rel = file
-            .strip_prefix(dir)
-            .ok()
-            .or_else(|| file.strip_prefix(dir.canonicalize().ok()?).ok())?;
-        let path = format!("{ROOT}/{}", rel.to_str()?);
-        self.file_of(&path).map(|_| path)
     }
 }
 
-/// With its newline when it has one. A line that only mentions `file` is
-/// another memory's.
+/// The line that names `file`, with its newline; a line that only mentions
+/// it is another memory's.
 pub fn line_of<'t>(text: &'t str, file: &str) -> Option<&'t str> {
-    text.split_inclusive('\n')
-        .find(|l| entry(l).is_some_and(|(_, f, _)| f == file))
+    text.split_inclusive('\n').find(|l| entry(l).is_some_and(|(_, f, _)| f == file))
 }
 
 /// `- [Title](file.md) - hook`.
 pub fn entry(line: &str) -> Option<(&str, &str, &str)> {
-    let rest = line.trim().strip_prefix("- [")?;
-    let (title, rest) = rest.split_once("](")?;
+    let (title, rest) = line.trim().strip_prefix("- [")?.split_once("](")?;
     let (file, rest) = rest.split_once(')')?;
-    let hook = rest.trim().trim_start_matches(['-', '—', ':']).trim();
-    Some((title, file, hook))
+    Some((title, file, rest.trim().trim_start_matches(['-', '—', ':']).trim()))
 }
 
 /// `rel` must be relative, have no `..`, and still lie under the store once
@@ -133,20 +109,19 @@ pub fn contained(store: &Path, rel: &Path) -> Result<PathBuf, String> {
     if !store.is_absolute() {
         return Err(format!("store {} is not an absolute path", store.display()));
     }
-    let plain = rel
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    let plain = rel.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    let leaves = || format!("{} leaves its store", rel.display());
     if !plain || rel.as_os_str().is_empty() {
-        return Err(format!("{} leaves its store", rel.display()));
+        return Err(leaves());
     }
     let joined = store.join(rel);
+    // No store yet: nothing to read in it or through it.
     let Ok(root) = store.canonicalize() else {
-        // No store yet: nothing to read in it or through it.
         return Ok(joined);
     };
     // Links in the deepest part that exists could point out of the store.
     match joined.ancestors().find_map(|a| a.canonicalize().ok()) {
         Some(there) if there.starts_with(&root) => Ok(joined),
-        _ => Err(format!("{} leaves its store", rel.display())),
+        _ => Err(leaves()),
     }
 }

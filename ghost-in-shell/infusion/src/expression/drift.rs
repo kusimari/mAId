@@ -77,8 +77,7 @@ impl Drift {
     pub fn read(text: Option<&str>) -> Drift {
         // A state file not understood reads as a fresh session: the worst
         // case is one short form sent early.
-        text.and_then(|t| serde_json::from_str(t).ok())
-            .unwrap_or_default()
+        text.and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default()
     }
 
     pub fn write(&self) -> String {
@@ -95,11 +94,7 @@ mod tests {
     }
 
     fn placed(p: Mark, now: Mark) -> Drift {
-        Drift {
-            now,
-            placed: Some(p),
-            ..Drift::default()
-        }
+        Drift { now, placed: Some(p), ..Drift::default() }
     }
 
     #[test]

@@ -65,6 +65,8 @@ pub struct Call {
     /// The person's own input, as they gave it: the reflector's findings
     /// and the person's decisions (`adaptation`).
     pub input: Value,
+    /// The tool call an after-tool carrier saw.
+    pub used: Option<crate::experience::journal::Used>,
 }
 
 impl Default for Call {
@@ -78,6 +80,7 @@ impl Default for Call {
             prompt: None,
             close: None,
             input: Value::Null,
+            used: None,
         }
     }
 }
@@ -123,9 +126,6 @@ mod tests {
     fn a_sub_sessions_id_is_its_agents_name_or_a_hash_of_it() {
         assert_eq!(sub_session("s1", "a7"), "s1.a7");
         let long = sub_session("s1", &"x/".repeat(80));
-        assert!(
-            long.starts_with("s1.a-") && delivery::check_id("id", &long).is_ok(),
-            "{long}"
-        );
+        assert!(long.starts_with("s1.a-") && delivery::check_id("id", &long).is_ok(), "{long}");
     }
 }

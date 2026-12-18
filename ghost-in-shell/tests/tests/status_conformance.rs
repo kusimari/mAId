@@ -16,19 +16,14 @@ use tempfile::TempDir;
 #[test]
 fn every_ghost_status_case() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance");
-    let mut cases: Vec<_> = fs::read_dir(&root)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.is_dir())
-        .collect();
+    let mut cases: Vec<_> =
+        fs::read_dir(&root).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
     cases.sort();
     assert!(cases.len() >= 7, "{cases:?}");
     let failed: Vec<String> = cases
         .iter()
         .filter_map(|case| {
-            run(case)
-                .err()
-                .map(|e| format!("{}: {e}", case.file_name().unwrap().to_string_lossy()))
+            run(case).err().map(|e| format!("{}: {e}", case.file_name().unwrap().to_string_lossy()))
         })
         .collect();
     assert!(failed.is_empty(), "\n{}", failed.join("\n"));
@@ -44,12 +39,7 @@ fn run(case: &Path) -> Result<(), String> {
     run_dir_in(tmp.path(), tmp.path());
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&bin).unwrap();
-    for cli in spec["clis"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, _)| k)
-    {
+    for cli in spec["clis"].as_object().into_iter().flatten().map(|(k, _)| k) {
         let at = bin.join(cli);
         fs::write(&at, "#!/bin/sh\nexit 0\n").unwrap();
         fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
@@ -67,13 +57,7 @@ fn run(case: &Path) -> Result<(), String> {
     let mut got: Vec<(String, String, String)> = got
         .lines
         .iter()
-        .map(|b| {
-            (
-                b.part.clone(),
-                b.name.clone(),
-                b.readiness.label().to_string(),
-            )
-        })
+        .map(|b| (b.part.clone(), b.name.clone(), b.readiness.label().to_string()))
         .collect();
     let mut want: Vec<(String, String, String)> = spec["expect"]["bring_ins"]
         .as_array()

@@ -28,7 +28,7 @@ pub mod parts;
 pub mod testing;
 pub mod time;
 
-pub use ghost::{BringIn, Declared, Ghost, Persona};
+pub use ghost::{BringIn, Declared, Ghost, Manifest, Persona, Source, Tenure};
 
 /// The concept's name: the bring-in contract's namespace, the ghost's
 /// state dir and its MCP server.

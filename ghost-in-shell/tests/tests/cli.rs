@@ -44,14 +44,9 @@ fn setup() -> TempDir {
     let home = TempDir::new().unwrap();
     let claude = ghost_in_shell_tests::ClaudeHome::at(home.path());
     let h = home.path();
-    claude.plugin(
-        "maid@maid",
-        &plugin(h, "maid", "https://example.org/me/mAId", "personal", true),
-    );
-    claude.plugin(
-        "work@work",
-        &plugin(h, "work", "https://example.org/me/work-part", "work", false),
-    );
+    claude.plugin("maid@maid", &plugin(h, "maid", "https://example.org/me/mAId", "personal", true));
+    claude
+        .plugin("work@work", &plugin(h, "work", "https://example.org/me/work-part", "work", false));
     for (server, store) in [("personal-memory", "store"), ("work-memory", "work-store")] {
         fs::create_dir_all(h.join(store)).unwrap();
         let store = h.join(store).display().to_string();
@@ -67,11 +62,7 @@ fn core(home: &Path, args: &[&str]) -> Output {
         .env("HOME", home)
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     out
 }
 
@@ -92,11 +83,7 @@ fn genome_on_demand_shows_both_parts_with_no_checkout_and_a_bare_environment() {
     ] {
         assert!(out.contains(want), "{want:?} in:\n{out}");
     }
-    assert_eq!(
-        text(home.path(), &["genome"]),
-        out,
-        "on demand answers every time"
-    );
+    assert_eq!(text(home.path(), &["genome"]), out, "on demand answers every time");
 }
 
 #[test]
@@ -122,10 +109,7 @@ fn an_append_carrier_gets_the_picture_once_per_session_until_reset() {
     };
     assert!(append("s1", false).starts_with("personas:"));
     assert_eq!(append("s1", false), "", "nothing changed, nothing sent");
-    assert!(
-        append("s1", true).starts_with("personas:"),
-        "--reset sends it again"
-    );
+    assert!(append("s1", true).starts_with("personas:"), "--reset sends it again");
     assert_eq!(append("s1", false), "");
     assert!(
         append("s1.agent-1", false).starts_with("personas:"),
@@ -139,10 +123,7 @@ fn the_unfilled_entry_points_succeed_with_nothing() {
     let home = setup();
     let e = "expression";
     assert_eq!(
-        text(
-            home.path(),
-            &[e, "--carrier", "append", "--session", "s", "--input", "{}"]
-        ),
+        text(home.path(), &[e, "--carrier", "append", "--session", "s", "--input", "{}"]),
         ""
     );
     assert_eq!(text(home.path(), &[e, "--json"]).trim(), r#"{"items":[]}"#);
@@ -169,10 +150,7 @@ fn a_bad_session_id_fails_and_writes_nothing_outside_the_record() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(!home
-        .path()
-        .join(".local/state/ghost-in-shell/escape")
-        .exists());
+    assert!(!home.path().join(".local/state/ghost-in-shell/escape").exists());
 }
 
 #[test]
@@ -259,11 +237,7 @@ fn install_home() -> TempDir {
     let home = setup();
     let h = home.path();
     fs::create_dir_all(h.join("config/maid")).unwrap();
-    fs::write(
-        h.join("config/maid/memory-store"),
-        h.join("store").display().to_string(),
-    )
-    .unwrap();
+    fs::write(h.join("config/maid/memory-store"), h.join("store").display().to_string()).unwrap();
     home
 }
 
@@ -275,28 +249,15 @@ fn ghost_install_dry_run_says_what_it_would_do_and_writes_nothing() {
     let before = tree(h);
     let out = dry_run(h);
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success(),
-        "{said}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "{said}{}", String::from_utf8_lossy(&out.stderr));
     let profile = state.join("maid/ghost/profile");
     for line in [
-        format!(
-            "(dry-run) profile  {}: a new generation with ghost ",
-            profile.display()
-        ),
+        format!("(dry-run) profile  {}: a new generation with ghost ", profile.display()),
         "(dry-run) plain    mAId's plugin is at no version, this checkout's is ".into(),
         "would install plain from this checkout for every agent (claude, kiro, codex, agy)".into(),
         "(dry-run) claude   plugin ghost@ghost-in-shell 1.0.0-".into(),
-        format!(
-            "at {}/share/ghost/marketplace (not installed)",
-            profile.display()
-        ),
-        format!(
-            "(dry-run) record   {}/install-records/ghost.json",
-            state.display()
-        ),
+        format!("at {}/share/ghost/marketplace (not installed)", profile.display()),
+        format!("(dry-run) record   {}/install-records/ghost.json", state.display()),
         "nothing written".into(),
     ] {
         assert!(said.contains(&line), "{line:?} in:\n{said}");
@@ -308,10 +269,7 @@ fn ghost_install_dry_run_says_what_it_would_do_and_writes_nothing() {
         .chain(before.iter().filter(|e| !after.contains(e)))
         .map(|(p, _)| p)
         .collect();
-    assert!(
-        changed.is_empty(),
-        "the dry run changed {changed:?}:\n{said}"
-    );
+    assert!(changed.is_empty(), "the dry run changed {changed:?}:\n{said}");
 }
 
 #[test]
@@ -326,13 +284,7 @@ fn ghost_install_dry_run_refuses_a_marketplace_of_its_name_someone_else_added() 
     )
     .unwrap();
     let out = dry_run(h);
-    assert!(
-        !out.status.success(),
-        "install would refuse, so the dry run does"
-    );
+    assert!(!out.status.success(), "install would refuse, so the dry run does");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        err.contains("a marketplace named ghost-in-shell is at /home/me/mine"),
-        "{err}"
-    );
+    assert!(err.contains("a marketplace named ghost-in-shell is at /home/me/mine"), "{err}");
 }

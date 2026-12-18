@@ -44,13 +44,7 @@ pub fn uninstall(s: &Setup) -> Result<u8> {
             println!("{line}");
         }
     }
-    record::record(
-        &s.record(),
-        Agent::Claude,
-        &[What::Marketplace, What::Plugin],
-        None,
-        vec![],
-    )?;
+    record::record(&s.record(), Agent::Claude, &[What::Marketplace, What::Plugin], None, vec![])?;
     Ok(0)
 }
 
@@ -91,11 +85,7 @@ mod tests {
             format!(r#"{{"enabledPlugins":{{"{PLUGIN_ID}":false}}}}"#),
         )
         .unwrap();
-        fs::write(
-            here.join(".claude/settings.json"),
-            r#"{"enabledPlugins":{}}"#,
-        )
-        .unwrap();
+        fs::write(here.join(".claude/settings.json"), r#"{"enabledPlugins":{}}"#).unwrap();
         let left = left_switched(here);
         assert_eq!(left.len(), 1, "{left:?}");
         assert!(left[0].contains("settings.local.json"), "{left:?}");

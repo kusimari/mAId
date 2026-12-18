@@ -68,33 +68,24 @@ pub fn gather(
     selector: &dyn Selector,
     told: &dyn Fn(&str) -> bool,
 ) -> Vec<Candidate> {
-    let Net {
-        acting,
-        fits,
-        near,
-        widen,
-    } = *net;
+    let Net { acting, fits, near, widen } = *net;
     let about = match widen {
         true => about(fits, prompt),
         false => BTreeSet::new(),
     };
     let (memories, _) = select::memories(ghost, acting);
     let query = Query { prompt, about };
-    let mut out: Vec<Candidate> = selector
-        .select(&query, &memories, MEMORIES)
-        .into_iter()
-        .map(Candidate::Memory)
-        .collect();
+    let mut out: Vec<Candidate> =
+        selector.select(&query, &memories, MEMORIES).into_iter().map(Candidate::Memory).collect();
     if widen {
         out.extend(
-            near.iter()
-                .filter(|b| !told(&essentials::fit_id(&b.part, &b.name)))
-                .take(NEAR)
-                .map(|b| Candidate::Near {
+            near.iter().filter(|b| !told(&essentials::fit_id(&b.part, &b.name))).take(NEAR).map(
+                |b| Candidate::Near {
                     part: b.part.clone(),
                     name: b.name.clone(),
                     job: b.job().unwrap_or("no job given").to_string(),
-                }),
+                },
+            ),
         );
     }
     out
@@ -112,10 +103,7 @@ fn about(fits: &[&BringIn], prompt: &str) -> BTreeSet<String> {
         }
     }
     for file in fit::path_words(prompt) {
-        let ext = Path::new(&file)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_lowercase);
+        let ext = Path::new(&file).extension().and_then(|e| e.to_str()).map(str::to_lowercase);
         if let Some((_, lang)) = LANGUAGES.iter().find(|(x, _)| Some(*x) == ext.as_deref()) {
             out.insert(lang.to_string());
         }
@@ -128,10 +116,7 @@ impl Candidate {
     pub fn item(&self) -> Item {
         match self {
             Candidate::Memory(m) => Item {
-                id: format!(
-                    "recall.{:016x}",
-                    delivery::fnv1a(&m.file.display().to_string())
-                ),
+                id: format!("recall.{:016x}", delivery::fnv1a(&m.file.display().to_string())),
                 text: format!(
                     "- memory ({}): {} - {} ({})\n",
                     one_line(m.persona.as_deref().unwrap_or(&m.bring_in), FIELD_BYTES),
@@ -225,12 +210,7 @@ mod tests {
         let with = gather(
             &g,
             prompt,
-            &Net {
-                acting: Some("personal"),
-                fits: &[],
-                near: &[],
-                widen: true,
-            },
+            &Net { acting: Some("personal"), fits: &[], near: &[], widen: true },
             &Lookup,
             &none,
         );
@@ -243,12 +223,7 @@ mod tests {
         let without = gather(
             &g,
             prompt,
-            &Net {
-                acting: Some("personal"),
-                fits: &[],
-                near: &[],
-                widen: false,
-            },
+            &Net { acting: Some("personal"), fits: &[], near: &[], widen: false },
             &Lookup,
             &none,
         );
@@ -268,12 +243,7 @@ mod tests {
         let c = gather(
             &g,
             "fix the parser",
-            &Net {
-                acting: None,
-                fits: &coder,
-                near: &[],
-                widen: true,
-            },
+            &Net { acting: None, fits: &coder, near: &[], widen: true },
             &Lookup,
             &none,
         );
@@ -281,12 +251,7 @@ mod tests {
         let c = gather(
             &g,
             "fix the parser",
-            &Net {
-                acting: None,
-                fits: &[],
-                near: &[],
-                widen: true,
-            },
+            &Net { acting: None, fits: &[], near: &[], widen: true },
             &Lookup,
             &none,
         );
@@ -301,21 +266,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let g = ghost(
             dir.path(),
-            &[(
-                "coder",
-                "judgement",
-                "fix\n  ghost-in-shell.signals.outcomes: tidy diffs",
-            )],
+            &[("coder", "judgement", "fix\n  ghost-in-shell.signals.outcomes: tidy diffs")],
             "- [Tidy first](tidy.md) - before a change\n- [Coffee](coffee.md) - black\n",
         );
         let coder: Vec<&BringIn> = g.bring_ins.iter().filter(|b| b.name == "coder").collect();
         let none = |_: &str| false;
-        let net = |fits| Net {
-            acting: None,
-            fits,
-            near: &[],
-            widen: true,
-        };
+        let net = |fits| Net { acting: None, fits, near: &[], widen: true };
         let c = gather(&g, "fix the parser", &net(&coder), &Lookup, &none);
         assert_eq!(memory_titles(&c), ["Tidy first"]);
         let c = gather(&g, "fix the parser", &net(&[]), &Lookup, &none);
@@ -325,32 +281,19 @@ mod tests {
     #[test]
     fn at_most_three_memories_and_two_near_fits_and_none_the_session_holds() {
         let dir = TempDir::new().unwrap();
-        let index: String = (0..6)
-            .map(|i| format!("- [Deploy {i}](d{i}.md) - deploy\n"))
-            .collect();
-        let skills: Vec<(String, String)> = (0..4)
-            .map(|i| (format!("near{i}"), "deploy things".to_string()))
-            .collect();
-        let spec: Vec<(&str, &str, &str)> = skills
-            .iter()
-            .map(|(n, j)| (n.as_str(), j.as_str(), "zzz"))
-            .collect();
+        let index: String = (0..6).map(|i| format!("- [Deploy {i}](d{i}.md) - deploy\n")).collect();
+        let skills: Vec<(String, String)> =
+            (0..4).map(|i| (format!("near{i}"), "deploy things".to_string())).collect();
+        let spec: Vec<(&str, &str, &str)> =
+            skills.iter().map(|(n, j)| (n.as_str(), j.as_str(), "zzz")).collect();
         let g = ghost(dir.path(), &spec, &index);
-        let near: Vec<&BringIn> = g
-            .bring_ins
-            .iter()
-            .filter(|b| b.name.starts_with("near"))
-            .collect();
+        let near: Vec<&BringIn> =
+            g.bring_ins.iter().filter(|b| b.name.starts_with("near")).collect();
         let none = |_: &str| false;
         let c = gather(
             &g,
             "deploy",
-            &Net {
-                acting: None,
-                fits: &[],
-                near: &near,
-                widen: true,
-            },
+            &Net { acting: None, fits: &[], near: &near, widen: true },
             &Lookup,
             &none,
         );
@@ -361,12 +304,7 @@ mod tests {
         let c = gather(
             &g,
             "deploy",
-            &Net {
-                acting: None,
-                fits: &[],
-                near: &near,
-                widen: true,
-            },
+            &Net { acting: None, fits: &[], near: &near, widen: true },
             &Lookup,
             &held,
         );
@@ -374,12 +312,7 @@ mod tests {
         let off = gather(
             &g,
             "deploy",
-            &Net {
-                acting: None,
-                fits: &[],
-                near: &near,
-                widen: false,
-            },
+            &Net { acting: None, fits: &[], near: &near, widen: false },
             &Lookup,
             &none,
         );

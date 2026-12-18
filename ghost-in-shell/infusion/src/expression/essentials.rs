@@ -56,11 +56,7 @@ pub fn short_of(id: String, name: &str, rules: &str) -> Short {
 /// A rule is a list item with its wrapped lines joined, or a paragraph.
 /// Headings, blank lines and fenced code are not rules.
 pub fn first_rule_lines(section: &str) -> Vec<String> {
-    markdown::blocks(section)
-        .into_iter()
-        .take(RULE_LINES)
-        .map(|r| clip(&r, LINE_BYTES))
-        .collect()
+    markdown::blocks(section).into_iter().take(RULE_LINES).map(|r| clip(&r, LINE_BYTES)).collect()
 }
 
 pub const PERSONA: &str = "reinforce.persona";
@@ -122,10 +118,7 @@ impl<'a> Essentials<'a> {
         past_cap.extend(fit::near(ghost, prompt, &matched));
         Essentials {
             acting,
-            all: all
-                .into_iter()
-                .filter(|e| e.full.is_some() || e.short.is_some())
-                .collect(),
+            all: all.into_iter().filter(|e| e.full.is_some() || e.short.is_some()).collect(),
             fits,
             near: past_cap,
         }
@@ -186,10 +179,7 @@ fn persona(ghost: &Ghost, acting: Option<&str>, told: bool) -> Essential {
     let persona = one_line(persona, FIELD_BYTES);
     let said = match memory.is_empty() {
         true => format!("acting through {persona}; no memory of its own"),
-        false => format!(
-            "acting through {persona}; its memory: {}",
-            memory.join(", ")
-        ),
+        false => format!("acting through {persona}; its memory: {}", memory.join(", ")),
     };
     Essential {
         full: several.then(|| Item {
@@ -197,10 +187,7 @@ fn persona(ghost: &Ghost, acting: Option<&str>, told: bool) -> Essential {
             text: format!("{TAG} {said}\n"),
             data: serde_json::json!({ "acting": persona }),
         }),
-        short: Some(Short {
-            id: PERSONA.into(),
-            text: format!("- {said}\n"),
-        }),
+        short: Some(Short { id: PERSONA.into(), text: format!("- {said}\n") }),
     }
 }
 
@@ -228,15 +215,8 @@ fn work(record: Option<&record::Record>, told: bool) -> Essential {
         }
     }
     Essential {
-        full: Some(Item {
-            id: RECORD.into(),
-            text,
-            data: serde_json::json!({ "record": r }),
-        }),
-        short: Some(Short {
-            id: RECORD.into(),
-            text: short,
-        }),
+        full: Some(Item { id: RECORD.into(), text, data: serde_json::json!({ "record": r }) }),
+        short: Some(Short { id: RECORD.into(), text: short }),
     }
 }
 
@@ -252,11 +232,8 @@ fn fitting(b: &BringIn, rules: Result<Option<String>, String>) -> Essential {
         text.push_str(r);
         text.push('\n');
     }
-    let short = short_of(
-        id.clone(),
-        &b.name,
-        rules.as_ref().ok().and_then(|r| r.as_deref()).unwrap_or(""),
-    );
+    let short =
+        short_of(id.clone(), &b.name, rules.as_ref().ok().and_then(|r| r.as_deref()).unwrap_or(""));
     Essential {
         full: Some(Item {
             id,
@@ -294,16 +271,10 @@ pub fn fit_id(part: &str, name: &str) -> String {
 /// `<kind>.<hash>` when that would not be a plain id.
 pub fn part_id(kind: &str, part: &str, name: &str) -> String {
     let id = format!("{kind}.{part}.{name}");
-    let plain = |x: &str| {
-        x.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
-    };
+    let plain = |x: &str| x.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
     match plain(part) && plain(name) && delivery::check_id("item", &id).is_ok() {
         true => id,
-        false => format!(
-            "{kind}.{:016x}",
-            delivery::fnv1a(&format!("{part}\0{name}"))
-        ),
+        false => format!("{kind}.{:016x}", delivery::fnv1a(&format!("{part}\0{name}"))),
     }
 }
 
@@ -324,10 +295,7 @@ mod tests {
         let section = "## 0. Stop where you should\n\n- When the user names a checkpoint,\n  stop there.\n- Show the design first.\n- After 3 failed fixes, stop.\n";
         assert_eq!(
             first_rule_lines(section),
-            [
-                "When the user names a checkpoint, stop there.",
-                "Show the design first."
-            ]
+            ["When the user names a checkpoint, stop there.", "Show the design first."]
         );
     }
 
@@ -336,10 +304,7 @@ mod tests {
         let numbered = "## Rules\n\n1. Tag first.\n2) Then deploy.\n";
         assert_eq!(first_rule_lines(numbered), ["Tag first.", "Then deploy."]);
         let prose = "## Voice\n\nShort sentences,\ncommon words.\n\n```\nnot a rule\n```\n\nNo em dashes.\n";
-        assert_eq!(
-            first_rule_lines(prose),
-            ["Short sentences, common words.", "No em dashes."]
-        );
+        assert_eq!(first_rule_lines(prose), ["Short sentences, common words.", "No em dashes."]);
         assert!(first_rule_lines("## Only a heading\n\n").is_empty());
     }
 
@@ -348,17 +313,13 @@ mod tests {
         let long = format!("- {}\n- b\n", "x".repeat(1_000));
         let lines = first_rule_lines(&long);
         assert!(lines[0].len() <= LINE_BYTES, "{}", lines[0].len());
-        let many: Vec<Short> = (0..20)
-            .map(|i| short_of(format!("fit.p.b{i}"), &format!("b{i}"), &long))
-            .collect();
+        let many: Vec<Short> =
+            (0..20).map(|i| short_of(format!("fit.p.b{i}"), &format!("b{i}"), &long)).collect();
         let text = short_form(&many).unwrap();
         assert!(text.len() <= BYTES, "{}", text.len());
         assert!(text.contains("- b0:\n"));
         assert!(!text.contains("- b19:\n"), "whole entries only, in order");
-        let huge = Short {
-            id: "reinforce.persona".into(),
-            text: "x".repeat(BYTES),
-        };
+        let huge = Short { id: "reinforce.persona".into(), text: "x".repeat(BYTES) };
         let text = short_form(&[huge, many[0].clone()]).unwrap();
         assert!(text.contains("- b0:\n"), "an entry too long is passed over");
     }
@@ -366,11 +327,7 @@ mod tests {
     #[test]
     fn nothing_to_say_is_no_short_form() {
         assert_eq!(short_form(&[]), None);
-        let one = short_of(
-            "fit.p.deployer".into(),
-            "deployer",
-            "## Rules\n\nTAG FIRST\n",
-        );
+        let one = short_of("fit.p.deployer".into(), "deployer", "## Rules\n\nTAG FIRST\n");
         assert_eq!(
             short_form(&[one]).unwrap(),
             format!("{TAG} still in force, as placed earlier in this session:\n- deployer:\n    TAG FIRST\n")

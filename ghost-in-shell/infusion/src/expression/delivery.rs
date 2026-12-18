@@ -26,11 +26,7 @@ impl Record {
         check_id("item", item)?;
         fs::create_dir_all(&dir)?;
         let mark = format!("{item}@{:016x}", fnv1a(text));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(dir.join(&mark))
-        {
+        match fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&mark)) {
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
             Err(e) => return Err(e.into()),
@@ -57,8 +53,7 @@ impl Record {
         check_id("item", item)?;
         let prefix = format!("{item}@");
         Ok(fs::read_dir(&dir).is_ok_and(|rd| {
-            rd.flatten()
-                .any(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+            rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with(&prefix))
         }))
     }
 
@@ -72,10 +67,7 @@ impl Record {
     }
 
     pub fn set_state(&self, session: &str, name: &str, text: &str) -> Result<()> {
-        Ok(crate::files::write_atomic(
-            &self.state_path(session, name)?,
-            text.as_bytes(),
-        )?)
+        crate::files::write_atomic(&self.state_path(session, name)?, text.as_bytes())
     }
 
     fn state_path(&self, session: &str, name: &str) -> Result<PathBuf> {
@@ -113,8 +105,7 @@ pub fn check_id(what: &str, s: &str) -> Result<()> {
     let plain = !s.is_empty()
         && s.len() <= 128
         && !s.starts_with('.')
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     if !plain {
         bail!("{what} {s:?} is not letters, digits, '-', '_' and '.'");
     }
@@ -124,9 +115,8 @@ pub fn check_id(what: &str, s: &str) -> Result<()> {
 /// FNV-1a: fixed across builds, unlike std's hasher, so an upgrade of the
 /// core does not re-send everything.
 pub fn fnv1a(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    text.bytes()
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// The items this call places, in order: what an append carrier's session
@@ -216,10 +206,7 @@ mod tests {
         let r = Record::new(dir.path());
         assert!(r.claim("s1", "genome", "a").unwrap());
         assert!(!r.claim("s1", "genome", "a").unwrap());
-        assert!(
-            r.claim("s2", "genome", "a").unwrap(),
-            "another session has its own record"
-        );
+        assert!(r.claim("s2", "genome", "a").unwrap(), "another session has its own record");
     }
 
     #[test]
@@ -237,10 +224,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let r = Record::new(dir.path());
         assert!(!r.holds("s", "genome", "a").unwrap());
-        assert!(
-            !r.holds("s", "genome", "a").unwrap(),
-            "asking claims nothing"
-        );
+        assert!(!r.holds("s", "genome", "a").unwrap(), "asking claims nothing");
         assert!(r.claim("s", "genome", "a").unwrap());
         assert!(r.holds("s", "genome", "a").unwrap());
         assert!(!r.holds("s", "genome", "b").unwrap());

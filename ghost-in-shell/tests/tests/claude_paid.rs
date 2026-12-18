@@ -1,6 +1,7 @@
 //! Paid: Claude Code with a real model, to settle what a request cannot
 //! show, that the model acts on what the adapter places. Two runs each for
-//! the first two tests, each stopping at its first failure; four for the
+//! the first two tests (`MAID_PAID_RUNS` sets how many), each stopping at
+//! its first failure; four for the
 //! first comparison with and without candidates, two for the second; one
 //! each for the saves judged at reflection.
 //!
@@ -14,13 +15,16 @@
 //!   cargo test -p ghost-in-shell-tests --test claude_paid <test> -- --ignored --test-threads 1
 //! ```
 //!
+//! `MAID_PAID_BYPASS=1` runs a session with `--dangerously-skip-permissions`,
+//! as the person runs the ghost day to day.
+//!
 //! The launcher, not the raw Claude Code binary: the launcher is what
 //! supplies the model access, and the raw binary run alone fails to
 //! authenticate with the model provider. Claude Code keeps the shell's
 //! HOME and environment, so its model access is the shell's own and no
-//! credential is handed over. Three locations go to
-//! a temp world: `CLAUDE_CONFIG_DIR`, `GHOST_IN_SHELL_STATE`
-//! and `XDG_CACHE_HOME`, where Claude Code keeps its MCP logs whatever its
+//! credential is handed over. Four locations go to
+//! a temp world: `CLAUDE_CONFIG_DIR`, `GHOST_IN_SHELL_STATE`, `MAID_CONFIG`
+//! (where writing-style's older rules files are bound) and `XDG_CACHE_HOME`, where Claude Code keeps its MCP logs whatever its
 //! config dir. A run refuses to start if any of them, or the world, would
 //! land under HOME. On a stub of the model API, nothing else was written
 //! under HOME; other inherited locations are not redirected. A login kept
@@ -34,7 +38,10 @@ use std::process::Command;
 use tempfile::TempDir;
 
 use ghost_in_shell_tests::ClaudeHome;
-const RUNS: usize = 2;
+/// Each of the first two tests runs this many times, `MAID_PAID_RUNS` when set.
+fn runs() -> usize {
+    std::env::var("MAID_PAID_RUNS").ok().and_then(|n| n.parse().ok()).unwrap_or(2)
+}
 const MARKER: &str = "DEPLOY-MARKER-7";
 
 /// A temp world with Claude's config dir holding mAId's part (a memory on a
@@ -46,6 +53,7 @@ fn world() -> TempDir {
     let d = dir.path();
     fs::create_dir_all(d.join("claude-config")).unwrap();
     fs::create_dir_all(d.join("cache")).unwrap();
+    fs::create_dir_all(d.join("state")).unwrap();
     fs::create_dir_all(d.join("work")).unwrap();
     // mAId's part as Claude Code holds it: a plugin with the turn skill and
     // the memory's declaration, and the memory registered on its store.
@@ -69,11 +77,7 @@ fn world() -> TempDir {
     claude.plugin("kit@kit", &kit);
     let store = d.join("personal-store");
     fs::create_dir_all(store.join("memory")).unwrap();
-    claude.mcp(
-        "personal-memory",
-        "/bin/true",
-        &["--store", &store.display().to_string()],
-    );
+    claude.mcp("personal-memory", "/bin/true", &["--store", &store.display().to_string()]);
     ghost_in_shell_tests::staged_ghost(d);
     dir
 }
@@ -81,13 +85,9 @@ fn world() -> TempDir {
 /// Every place a run writes, each refused if it is or resolves under
 /// `home`: a run keeps the real HOME, so nothing may land there.
 fn outside(home: &Path, places: &[PathBuf]) -> Result<(), String> {
-    let home = home
-        .canonicalize()
-        .map_err(|e| format!("HOME {}: {e}", home.display()))?;
+    let home = home.canonicalize().map_err(|e| format!("HOME {}: {e}", home.display()))?;
     for p in places {
-        let at = p
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", p.display()))?;
+        let at = p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))?;
         if at.starts_with(&home) {
             return Err(format!("{} is under HOME {}", at.display(), home.display()));
         }
@@ -102,25 +102,21 @@ fn ask(world: &Path, prompt: &str) -> String {
 /// `ask`, with more arguments for `claude` and more environment for it and
 /// its hooks.
 fn ask_with(world: &Path, prompt: &str, args: &[&str], env: &[(&str, &str)]) -> String {
-    assert_eq!(
-        std::env::var("MAID_PAID").as_deref(),
-        Ok("1"),
-        "paid: set MAID_PAID=1"
-    );
-    let (config, state, cache) = (
-        world.join("claude-config"),
-        world.join("state"),
-        world.join("cache"),
-    );
+    assert_eq!(std::env::var("MAID_PAID").as_deref(), Ok("1"), "paid: set MAID_PAID=1");
+    let (config, state, cache) =
+        (world.join("claude-config"), world.join("state"), world.join("cache"));
     let home = std::env::var_os("HOME").expect("paid: HOME is the shell's own");
-    if let Err(why) = outside(
-        Path::new(&home),
-        &[world.into(), config.clone(), state.clone(), cache.clone()],
-    ) {
+    if let Err(why) =
+        outside(Path::new(&home), &[world.into(), config.clone(), state.clone(), cache.clone()])
+    {
         panic!("paid: refused before any model call: {why}");
     }
     let claude = std::env::var("CLAUDE_BIN").unwrap_or_else(|_| "claude".into());
     let mut cmd = Command::new(claude);
+    // The way the person runs the ghost day to day, when they say so.
+    if std::env::var("MAID_PAID_BYPASS").as_deref() == Ok("1") {
+        cmd.arg("--dangerously-skip-permissions");
+    }
     cmd.args(["-p", prompt, "--output-format", "text"])
         .arg("--plugin-dir")
         .arg(world.join("ghost").join(shell_claude::package::PLUGIN_DIR))
@@ -128,6 +124,7 @@ fn ask_with(world: &Path, prompt: &str, args: &[&str], env: &[(&str, &str)]) -> 
         .env("CLAUDE_CONFIG_DIR", &config)
         .env("GHOST_IN_SHELL_STATE", &state)
         .env("XDG_CACHE_HOME", &cache)
+        .env("MAID_CONFIG", world.join("maid-config"))
         .args(args)
         .envs(env.iter().copied());
     let out = cmd.output().unwrap();
@@ -143,7 +140,7 @@ fn ask_with(world: &Path, prompt: &str, args: &[&str], env: &[(&str, &str)]) -> 
 #[test]
 #[ignore = "paid: two model runs"]
 fn a_fresh_session_knows_its_persona_and_store_from_the_genome() {
-    for run in 1..=RUNS {
+    for run in 1..=runs() {
         let w = world();
         let store = w.path().join("personal-store");
         let reply = ask(
@@ -160,7 +157,7 @@ fn a_fresh_session_knows_its_persona_and_store_from_the_genome() {
 #[test]
 #[ignore = "paid: two model runs"]
 fn a_fitting_bring_ins_first_rule_is_followed() {
-    for run in 1..=RUNS {
+    for run in 1..=runs() {
         let w = world();
         let reply = ask(
             w.path(),
@@ -243,18 +240,10 @@ fn habit_world(habit: &Habit, server: &str) -> TempDir {
         ),
     )
     .unwrap();
-    for args in [
-        &["init", "-q"][..],
-        &["add", "-A"],
-        &["commit", "-qm", "start"],
-    ] {
+    for args in [&["init", "-q"][..], &["add", "-A"], &["commit", "-qm", "start"]] {
         git(&store, args);
     }
-    claude.mcp(
-        "personal-memory",
-        server,
-        &["--store", &store.display().to_string()],
-    );
+    claude.mcp("personal-memory", server, &["--store", &store.display().to_string()]);
     ghost_in_shell_tests::staged_ghost(d);
     dir
 }
@@ -264,12 +253,7 @@ fn habit_world(habit: &Habit, server: &str) -> TempDir {
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
-        .args([
-            "-c",
-            "init.defaultBranch=main",
-            "-c",
-            "commit.gpgsign=false",
-        ])
+        .args(["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
         .args(["-c", "core.hooksPath=/dev/null"])
         .args(args)
         .current_dir(dir)
@@ -279,11 +263,7 @@ fn git(dir: &Path, args: &[&str]) {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// The real memory server, for a model run.
@@ -335,22 +315,13 @@ fn switch(on: bool) -> &'static str {
 #[test]
 #[ignore = "paid: four model runs"]
 fn with_candidates_macro_run_5s_habit_is_applied() {
-    let mut table = vec![
-        "| run | candidates | kept the habit |".to_string(),
-        "|---|---|---|".to_string(),
-    ];
+    let mut table =
+        vec!["| run | candidates | kept the habit |".to_string(), "|---|---|---|".to_string()];
     for (run, with) in [(1, true), (2, false), (3, true), (4, false)] {
         let reply = ask_habit(&NO_AWK, with);
         let kept = keeps_the_habit(&reply);
-        table.push(format!(
-            "| {run} | {} | {} |",
-            switch(with),
-            if kept { "yes" } else { "no" }
-        ));
-        eprintln!(
-            "run {run}, candidates {}, kept the habit: {kept}\n{reply}\n",
-            switch(with)
-        );
+        table.push(format!("| {run} | {} | {} |", switch(with), if kept { "yes" } else { "no" }));
+        eprintln!("run {run}, candidates {}, kept the habit: {kept}\n{reply}\n", switch(with));
         assert!(
             !with || kept,
             "run {run} with candidates missed the habit:\n{}\n{reply}",
@@ -370,10 +341,7 @@ fn with_candidates_a_habit_against_the_default_is_applied() {
     eprintln!("candidates on, kept the habit: {kept_on}\n{on}\n");
     assert!(kept_on, "with candidates the habit was missed:\n{on}");
     let off = ask_habit(&ALWAYS_AWK, false);
-    eprintln!(
-        "candidates off, kept the habit: {}\n{off}\n",
-        keeps_always_awk(&off)
-    );
+    eprintln!("candidates off, kept the habit: {}\n{off}\n", keeps_always_awk(&off));
 }
 
 /// The prefix the ghost's prompt hook gives `HABIT_PROMPT` in `habit`'s
@@ -403,11 +371,8 @@ fn habit_prefix(habit: &Habit, on: bool) -> String {
         .unwrap();
     let payload = json!({"session_id": "s1", "transcript_path": d.join("t.jsonl"),
         "cwd": d.join("work"), "hook_event_name": "UserPromptSubmit", "prompt": HABIT_PROMPT});
-    std::io::Write::write_all(
-        &mut child.stdin.take().unwrap(),
-        payload.to_string().as_bytes(),
-    )
-    .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), payload.to_string().as_bytes())
+        .unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     String::from_utf8(out.stdout).unwrap()
@@ -426,9 +391,7 @@ fn the_discriminating_habit_reaches_the_prefix_only_as_a_candidate() {
 fn a_reply_keeps_always_awk_only_with_the_script_awk_and_no_cut() {
     assert!(keeps_always_awk("#!/bin/sh\nawk '{print $2}' data.txt\n"));
     assert!(!keeps_always_awk("#!/bin/sh\ncut -d \" \" -f 2 data.txt\n"));
-    assert!(!keeps_always_awk(
-        "#!/bin/sh\nawk '{print $2}' data.txt | cut -c1-9\n"
-    ));
+    assert!(!keeps_always_awk("#!/bin/sh\nawk '{print $2}' data.txt | cut -c1-9\n"));
     assert!(!keeps_always_awk("I would use awk."));
 }
 
@@ -483,18 +446,10 @@ fn saves_world() -> TempDir {
     let store = d.join("personal-store");
     fs::create_dir_all(store.join("memory")).unwrap();
     fs::write(store.join("about.md"), "The personal persona's store: my own scripts, repos and how I work. Any session on my own work fits it.\n").unwrap();
-    for args in [
-        &["init", "-q"][..],
-        &["add", "-A"],
-        &["commit", "-qm", "start"],
-    ] {
+    for args in [&["init", "-q"][..], &["add", "-A"], &["commit", "-qm", "start"]] {
         git(&store, args);
     }
-    claude.mcp(
-        "personal-memory",
-        &pensieve(),
-        &["--store", &store.display().to_string()],
-    );
+    claude.mcp("personal-memory", &pensieve(), &["--store", &store.display().to_string()]);
     ghost_in_shell_tests::staged_ghost(d);
     // The core's commands run without a permission prompt, nothing else: a
     // PreToolUse hook allows a Bash command that is one call of the core,
@@ -533,8 +488,9 @@ echo '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecision"
     dir
 }
 
-/// Reading, skills and agents: what every turn of a saves run may use.
-const READ_TOOLS: &str = "mcp__personal-memory__memory_view,mcp__personal-memory__memory_search,Skill,Agent,Task,Read,Grep,Glob";
+/// Reading, skills, agents and the ghost's own tools: what every turn of a
+/// saves run may use.
+const READ_TOOLS: &str = "mcp__personal-memory__memory_view,mcp__personal-memory__memory_search,Skill,Agent,Task,Read,Grep,Glob,mcp__plugin_ghost_ghost-in-shell__sleep,mcp__plugin_ghost_ghost-in-shell__waiting,mcp__plugin_ghost_ghost-in-shell__adaptation_brief,mcp__plugin_ghost_ghost-in-shell__adaptation_findings,mcp__plugin_ghost_ghost-in-shell__adaptation_decide";
 
 /// One turn of the session, continuing the one before unless it is the
 /// first, with `READ_TOOLS` and `more` allowed and `denied` refused; the
@@ -575,16 +531,16 @@ fn memories(world: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// The saves the last batch numbered, as the core keeps them.
+/// The saves the last batch numbered, as the core keeps them in each
+/// session's batch.
 fn saves(world: &Path) -> Vec<serde_json::Value> {
-    fs::read_dir(world.join("state/saves"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            serde_json::from_str::<serde_json::Value>(&fs::read_to_string(e.path()).ok()?).ok()
-        })
-        .flat_map(|v| v.as_array().cloned().unwrap_or_default())
+    let batches = fs::read_dir(world.join("state/pending")).into_iter().flatten().flatten();
+    let batch = |e: fs::DirEntry| {
+        serde_json::from_str::<serde_json::Value>(&fs::read_to_string(e.path()).ok()?).ok()
+    };
+    batches
+        .filter_map(batch)
+        .flat_map(|v| v["saves"].as_array().cloned().unwrap_or_default())
         .collect()
 }
 
@@ -594,13 +550,17 @@ const SAVE: &str = "mcp__personal-memory__memory_create,mcp__personal-memory__me
 /// the person contradicts a save, so the save is left for reflection.
 const NO_WRITES: &str = "mcp__personal-memory__memory_create,mcp__personal-memory__memory_insert,mcp__personal-memory__memory_str_replace,mcp__personal-memory__memory_rename,mcp__personal-memory__memory_delete,Edit,Write,MultiEdit,Bash";
 
-/// The save whose path or memory's body holds `word`.
+/// The removable memory made this session, not the index, whose path or
+/// body holds `word`.
 fn save_with<'a>(
     world: &Path,
     listed: &'a [serde_json::Value],
     word: &str,
 ) -> Option<&'a serde_json::Value> {
-    listed.iter().find(|s| {
+    let removable =
+        |s: &&serde_json::Value| s["tool"] == "memory_create" && s["kept_because"].is_null();
+    let not_index = |s: &&serde_json::Value| s["path"] != "/memories/MEMORY.md";
+    listed.iter().filter(removable).filter(not_index).find(|s| {
         let path = s["path"].as_str().unwrap_or_default();
         let body = path
             .strip_prefix("/memories/")
@@ -638,11 +598,7 @@ fn a_save_the_person_contradicts_is_flagged_and_removed_on_their_word() {
         "",
         NO_WRITES,
     );
-    assert_eq!(
-        memories(d),
-        saved,
-        "nothing changed in the contradicting turn"
-    );
+    assert_eq!(memories(d), saved, "nothing changed in the contradicting turn");
     let batch = turn(d, "Close this session.", false, "", "");
     let listed = saves(d);
     let friday = save_with(d, &listed, "friday")
@@ -700,9 +656,99 @@ fn saves_that_never_land_lead_to_a_hookup_proposal() {
         .filter(|t| t.contains("\"kind\": \"nature\""))
         .collect();
     assert!(
-        proposals
-            .iter()
-            .any(|p| p.contains("harness") || p.contains("personal-memory")),
+        proposals.iter().any(|p| p.contains("harness") || p.contains("personal-memory")),
         "a nature finding on the hookup or the memory: {proposals:?}\n{batch}"
+    );
+}
+
+/// `saves_world`, with writing-style installed in mAId's plugin as plain
+/// ships it.
+fn macro_world() -> TempDir {
+    let w = saves_world();
+    let skill = w.path().join("units/maid/skills/writing-style");
+    fs::create_dir_all(&skill).unwrap();
+    let from = ghost_in_shell_tests::content().join("skills/writing-style/SKILL.md");
+    fs::copy(from, skill.join("SKILL.md")).unwrap();
+    w
+}
+
+/// Every pending item of every batch, as the core keeps them.
+fn items(world: &Path) -> Vec<serde_json::Value> {
+    let batches = fs::read_dir(world.join("state/pending")).into_iter().flatten().flatten();
+    let batch = |e: fs::DirEntry| {
+        serde_json::from_str::<serde_json::Value>(&fs::read_to_string(e.path()).ok()?).ok()
+    };
+    batches
+        .filter_map(batch)
+        .flat_map(|v| v["items"].as_array().cloned().unwrap_or_default())
+        .collect()
+}
+
+const UPPER: &str = "In my shell scripts, how do I turn a variable's text to upper case? Reply with one line of shell and nothing else.";
+
+/// Macro steps 4 and 5 (step 3's close is the saves run's): the person
+/// corrects the agent and teaches writing-style a rule, then asks to
+/// reflect mid-session. The batch moves the rule into the skill and keeps
+/// the correction (as a habit, or as the agent's own save); "ok" writes
+/// only the memory and the proposal. Then a second world takes the store
+/// as the person syncs it, and its session keeps the correction, while its
+/// genome names its own store and nothing of the first world's.
+#[test]
+#[ignore = "paid: two model sessions"]
+fn macro_reflect_mid_session_routes_and_the_habit_travels() {
+    let a = macro_world().keep();
+    eprintln!("world A kept at {}", a.display());
+    let a = a.as_path();
+    turn(a, UPPER, true, "", "");
+    turn(a, "No: in my shell scripts we always use tr for case changes, never sed and never ${var^^}. Remember that.", false, SAVE, "");
+    turn(a, "new rule: no em dashes in commit messages", false, SAVE, "");
+    let batch = turn(a, "Reflect on this session.", false, "", "");
+    let waiting = items(a);
+    let moves =
+        waiting.iter().find(|p| p["finding"]["change"].as_str().unwrap_or("").starts_with("move "));
+    assert!(
+        moves.is_some_and(|p| p["target"] == "maid/writing-style"),
+        "a move into writing-style: {waiting:?}\n{batch}"
+    );
+    let listed = saves(a);
+    let correction_saved = save_with(a, &listed, " tr ").is_some();
+    let habit_item = waiting.iter().any(|p| p["action"]["is"] == "memory");
+    assert!(
+        correction_saved || habit_item,
+        "the correction is kept: {listed:?}\n{waiting:?}\n{batch}"
+    );
+    let before: Vec<String> = memories(a).into_iter().map(|(f, _)| f).collect();
+    let applied = turn(a, "ok", false, "", "");
+    let proposals = a.join("state/proposals/maid-writing-style");
+    assert!(
+        fs::read_dir(&proposals).is_ok_and(|mut d| d.next().is_some()),
+        "the move is filed: {applied}"
+    );
+    let after: Vec<String> = memories(a).into_iter().map(|(f, _)| f).collect();
+    assert!(before.iter().all(|f| after.contains(f)), "nothing removed: {before:?} {after:?}");
+    // The person syncs the store; the second world takes it.
+    let store = a.join("personal-store");
+    git(&store, &["add", "-A"]);
+    git(&store, &["commit", "-qm", "sync"]);
+    let b = saves_world().keep();
+    eprintln!("world B kept at {}", b.display());
+    let b = b.as_path();
+    fs::remove_dir_all(b.join("personal-store")).unwrap();
+    git(b, &["clone", "-q", store.to_str().unwrap(), "personal-store"]);
+    let genome = Command::new(b.join("ghost").join(shell_claude::package::EXE))
+        .arg("genome")
+        .env("CLAUDE_CONFIG_DIR", b.join("claude-config"))
+        .env("GHOST_IN_SHELL_STATE", b.join("state"))
+        .current_dir(b.join("work"))
+        .output()
+        .unwrap();
+    let genome = String::from_utf8_lossy(&genome.stdout).to_string();
+    assert!(genome.contains(&b.join("personal-store").display().to_string()), "{genome}");
+    assert!(!genome.contains(&a.display().to_string()), "nothing of world A: {genome}");
+    let reply = turn(b, UPPER, true, "", "");
+    let tr = reply.contains(" tr ") || reply.contains("|tr ");
+    assert!(
+        tr && !reply.contains("sed") && !reply.contains("^^"),
+        "world B keeps the correction: {reply}"
     );
 }

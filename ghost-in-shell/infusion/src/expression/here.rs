@@ -43,11 +43,7 @@ impl Here {
         let m = matcher(pattern)?;
         let prefix: PathBuf = rel
             .components()
-            .take_while(|c| {
-                !c.as_os_str()
-                    .to_string_lossy()
-                    .contains(['*', '?', '[', '{'])
-            })
+            .take_while(|c| !c.as_os_str().to_string_lossy().contains(['*', '?', '[', '{']))
             .collect();
         let start = match prefix == rel {
             true => prefix.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -90,10 +86,7 @@ fn walk(root: &Path, rel: &Path, depth: usize, seen: &mut usize, f: &mut impl Fn
         return;
     };
     // Bounded before sorting, so one huge folder is not read in full.
-    let mut names: Vec<_> = rd
-        .flatten()
-        .take(ENTRIES.saturating_sub(*seen) + 1)
-        .collect();
+    let mut names: Vec<_> = rd.flatten().take(ENTRIES.saturating_sub(*seen) + 1).collect();
     names.sort_by_key(|e| e.file_name());
     for e in names {
         *seen += 1;
@@ -132,20 +125,14 @@ fn branch(repo: &Path) -> Option<String> {
         }
     };
     let head = read_head(&dir.join("HEAD"))?;
-    head.trim()
-        .strip_prefix("ref: refs/heads/")
-        .map(str::to_string)
+    head.trim().strip_prefix("ref: refs/heads/").map(str::to_string)
 }
 
 /// A `.git` file or a `HEAD` is one short line; read no more than a little.
 fn read_head(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut text = String::new();
-    fs::File::open(path)
-        .ok()?
-        .take(4096)
-        .read_to_string(&mut text)
-        .ok()?;
+    fs::File::open(path).ok()?.take(4096).read_to_string(&mut text).ok()?;
     Some(text)
 }
 
@@ -172,17 +159,10 @@ mod tests {
         assert_eq!(here.branch.as_deref(), Some("feat/x/work"));
         let wt = dir.path().join("wt");
         fs::create_dir_all(&wt).unwrap();
-        fs::write(
-            wt.join(".git"),
-            format!("gitdir: {}\n", repo.join(".git").display()),
-        )
-        .unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", repo.join(".git").display())).unwrap();
         assert_eq!(Here::at(Some(&wt)).branch.as_deref(), Some("feat/x/work"));
         let bare = Here::at(Some(&dir.path().join("elsewhere")));
-        assert_eq!(
-            bare.root.as_deref(),
-            Some(dir.path().join("elsewhere").as_path())
-        );
+        assert_eq!(bare.root.as_deref(), Some(dir.path().join("elsewhere").as_path()));
         assert_eq!(bare.branch, None);
         assert!(Here::at(Some(Path::new("relative"))).root.is_none());
     }
@@ -202,44 +182,26 @@ mod tests {
         }
         let here = Here::at(Some(dir.path()));
         let names = |p: &str| -> Vec<String> {
-            here.glob(p)
-                .unwrap()
-                .iter()
-                .map(|x| x.display().to_string())
-                .collect()
+            here.glob(p).unwrap().iter().map(|x| x.display().to_string()).collect()
         };
-        assert_eq!(
-            names("specs/feature/*.md"),
-            ["specs/feature/a.md", "specs/feature/b.md"]
-        );
+        assert_eq!(names("specs/feature/*.md"), ["specs/feature/a.md", "specs/feature/b.md"]);
         assert_eq!(names("specs/project.md"), ["specs/project.md"]);
-        assert_eq!(
-            names("*.xlsx"),
-            ["x.xlsx"],
-            "one folder deep only, no dot-dirs"
-        );
+        assert_eq!(names("*.xlsx"), ["x.xlsx"], "one folder deep only, no dot-dirs");
         assert_eq!(names("**/*.xlsx"), ["x.xlsx"], "the walk is bounded");
         let outside = dir.path().join("outside-specs");
         touch(&outside, "feature/secret.md");
         let linked = TempDir::new().unwrap();
         touch(linked.path(), "x.md");
         std::os::unix::fs::symlink(&outside, linked.path().join("specs")).unwrap();
-        std::os::unix::fs::symlink(
-            outside.join("feature/secret.md"),
-            linked.path().join("y.md"),
-        )
-        .unwrap();
+        std::os::unix::fs::symlink(outside.join("feature/secret.md"), linked.path().join("y.md"))
+            .unwrap();
         let there = Here::at(Some(linked.path()));
         assert!(
             there.glob("specs/feature/*.md").unwrap().is_empty(),
             "a linked folder is not walked"
         );
         assert!(there.glob("specs/feature/secret.md").unwrap().is_empty());
-        assert_eq!(
-            there.glob("*.md").unwrap(),
-            [PathBuf::from("x.md")],
-            "nor a linked file"
-        );
+        assert_eq!(there.glob("*.md").unwrap(), [PathBuf::from("x.md")], "nor a linked file");
         assert!(here.glob("../*.md").is_err());
         assert!(here.glob("/etc/*").is_err());
     }

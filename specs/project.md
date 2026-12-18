@@ -799,12 +799,19 @@ so the plugin and its core are one package. SessionStart
 keeps its history and its id; Claude Code does not place a SessionStart
 context identical to one already there); `clear` and `compact` call it with
 `--reset`; SubagentStart calls it with `--slice sub-session`;
-UserPromptSubmit calls `expression`; SessionEnd calls `sleep`, which marks
+UserPromptSubmit calls `expression`; PostToolUse on `mcp__.*` calls
+`journal` (the save journal, below); SessionEnd calls `sleep`, which marks
 the session and prints nothing (its input's own `reason` is recorded as
 `end`). `ghost-claude mcp --session-env
 CLAUDE_CODE_SESSION_ID` serves the on-demand carrier: resource
-`ghost-in-shell://genome`, prompt `genome`, tool `expression` (a folder under
-the server's own, else its own), through the MCP SDK (`rmcp`): a client
+`ghost-in-shell://genome`, prompt `genome`, and tools, each the entry point
+the CLI calls for the session the server was told of: `expression` (a
+folder under the server's own, else its own), `sleep`, `waiting`,
+`adaptation_brief`, `adaptation_findings` and `adaptation_decide` (each of
+the last three may name a waiting session instead). The reflect skill
+drives reflection through these tools and runs no shell command, so no
+permission rule on commands stands between the person and their batch.
+They are served through the MCP SDK (`rmcp`, its tool macros): a client
 initializes first, as the protocol asks, and a line that is not JSON is
 ignored. Claude Code places
 a hook's `additionalContext` whole up to 10,000 characters, past that a
@@ -817,7 +824,7 @@ a part never adds one (see "For any persona part").
 
 **Sleep.** A session is marked for sleep by its
 end event (on Claude Code, the plugin's SessionEnd hook) or by the
-person's close or reflect (the `reflect` skill): `ghost-claude sleep`, one
+person's close or reflect (the `reflect` skill, through the `sleep` tool; `ghost-claude sleep` for a person), one
 mark per session under `<state>/sleep/`, keeping the first source and
 adding each later reason; a later mark opens a decided session again,
 except the end event, since closing is the usual last thing a session
@@ -854,47 +861,42 @@ the person's turn is tool content.
 
 **Saved in memory, judged at reflection, and rules moved into the
 bring-in.** The agent saves to memory freely in the session; reflection
-judges what went there. The batch lists
-every memory this session saved in a persona's memory, numbered before
-the decisions: a call that did not fail to a tool its declaration names in
-`writes`, in the session or a sub-session, on a memory bring-in's server
-(the session source names each call's MCP server; Claude Code's
-`mcp__<name>__<tool>`, or a plugin's `mcp__plugin_<p>_<name>__<tool>`, is
-read in `shell/claude/src/transcript.rs`), whose file is in that store now
-(`adaptation/save.rs`); the shell's own file writes (Claude Code's `Edit`,
-`MultiEdit` or `Write`, named by the session source) on a file the memory
-serves count too
-(never as made by the session; a Bash write is not seen, backlog
-`held-saves-file-writes`). Each line has its memory and persona, its text
-as the call wrote it (a memory tagged `metadata.bring-in` with a declared
-bring-in names that bring-in and its rule; any other shows its
-description; an edit, its new text), with `edited since: now "<text>"`
-when the file no longer holds it (its description, or its body, compared),
-its origin and the person's words that led to it. The origin
-(`save_origin.rs`) counts the written text's words in the person's turns and
-the tool results before the call: the person's when their best turn holds
-at least a third (2 at least) and as many as any tool result, else tool
-or web content when one does, else the agent's own; the words shown are
-that turn, else the person's last before it (a sub-agent's save has its
-own turns, so none). The saves are kept per
-session under `<state>/saves/`, not as pending items, so a save waits for
-nothing and the session settles as before. The reflector may flag a save
-(a finding with `save`, its path), checked as any finding and shown on the
-save's line with its evidence; only the person's `{"remove": [<n>]}`,
-alone or beside `decide` (never with skip or dismiss), removes one
-(`removal.rs`), and only a memory the session made (a `memory_create`
-that did not fail, followed through renames; a rename's save is its
-`new_path`; a path the declared `delete` names, or a rename from a path
-not made here, is not made here, whatever the order of a sub-session's
-calls; a directory's rename is not followed, so saves under it go
-unshown): an edit of one that was there is shown, never removed, and a
-memory whose text changed since the batch is not removed.
-Every number is checked first, then the memory's `serve` takes out its index line
-(`memory_str_replace`) and the file (the declared `delete`); a borrowed
-memory, or one with no `delete`, removes nothing and says why. The
-reflector also proposes a nature finding when the saves show a pattern:
-the memory's declaration or its server's instructions or tools on the
-memory's target, the genome's wording or a permission rule on `harness`.
+judges what went there, from the session's **save journal**, never from
+the memory's files. On Claude Code a `PostToolUse` hook on `mcp__.*`
+runs `ghost-claude journal`; `hook.rs` names the call's server (Claude's
+`mcp_server.name`, a plugin's as `plugin:<p>:<name>`) and tool, and
+`experience/journal.rs` appends one line to
+`<state>/journal/<session>.jsonl` when the server is a memory bring-in's
+and the tool one it declares in `writes` or `delete`: when, the memory,
+the server, the tool, its input whole and its answer cut to 400
+characters. A sub-agent's call goes in its session's journal; a call the
+server fails (`isError`) never reaches `PostToolUse`, so the journal
+holds what succeeded. A write that bypasses the memory's tools is not
+seen (backlog `held-saves-file-writes`). The batch lists each journal
+line as a save, but for a write to the memory's own declared index (its
+bookkeeping, which the brief shows as context, not a save), numbered before the decisions (`adaptation/saves.rs`):
+its memory and persona, the tool, the path, and what it wrote in a line
+(a memory tagged `metadata.bring-in` with a declared bring-in names that
+bring-in and its rule; any other shows its description, name or first
+line). The reflector may flag a save (a finding with `save`, its path),
+checked as any finding and shown on the save's line with its evidence;
+only the person's `{"remove": [<n>]}`, alone or beside `decide` (never
+with skip or dismiss), removes one, and only a memory this session made:
+a `memory_create` (the command the habit write uses) of a plain
+`/memories` path that no later journal line deletes or renames, and not
+the memory's index; this is checked again on the journal at the remove,
+and a save the person removed stays removed when the session is
+reflected on again (the ledger says so, since the core's own delete is
+not journaled). A plugin's server is named `plugin:<p>:<name>`, never as
+a memory registered under `<name>`; a call answered with an error is not
+journaled. A dismissed session's journal goes. Every number is
+checked first, then the memory's `serve` takes out its index line
+(`memory_str_replace`) and calls the declared `delete` with the path; a
+borrowed memory, or one with no `delete`, removes nothing and says why.
+The reflector also proposes a nature finding when the saves show a
+pattern: the memory's declaration or its server's instructions or tools
+on the memory's target, the genome's wording or a permission rule on
+`harness`.
 A habit
 finding that would add a memory saved this session again (on the memory
 it names, the same file or the same text) is dropped as saved in memory
@@ -912,7 +914,7 @@ moved in its ledger record (`rule:<thing>:<text>` per rule,
 another session's batch, is offered again: a new rule saved, or an older
 file changed, brings the move back with only what is new.
 
-Then the route, from the map: a **habit** (a persona memory, or a bring-in's tier) is
+Then the route, from the map: a **habit** (a persona's memory; memory is always persona memory) is
 written (a persona memory through its own server, see "Memory"); **nature** (a bring-in, a skill, the harness) becomes a
 proposal under `<state>/proposals/<thing>/`, backlog-item shaped, naming
 the source repo and revision, and a worktree-to-PR one only when it
@@ -932,9 +934,10 @@ batch. "skip" leaves the session out with nothing applied, and
 waiting to be reflected on: their marks stop waiting and the ledger
 records them as dismissed. Once a batch is decided or dismissed, its
 `briefed/` copy is deleted; the capped experience stays. A memory
-already in the index is listed `already in <store key>`, with no action. Each undecided item is one file
-under `<state>/pending/`, which is the genome's pending count; an item
-that fails to apply stays, with why. A new file the core writes is
+already in the index is listed `already in <store key>`, with no action. Each session's batch (its saves,
+undecided items and drops) is one file `<state>/pending/<session>.json`,
+whose items are the genome's pending count; an item that fails to apply
+stays, with why. A new file the core writes is
 `0600`.
 
 The **ledger**
@@ -1408,32 +1411,38 @@ mAId/
 │   │   │   ├── record.rs   the work's own record a turn bring-in points at
 │   │   │   └── here.rs     where a session is: folder, repo root, branch, globs
 │   │   ├── src/experience.rs   a session as said, told, did, touched, friction
+│   │   │   ├── journal.rs  the save journal: each call to a memory's declared write or delete
 │   │   │   └── source.rs   the session source: the trait a shell's own source fills
 │   │   ├── src/sleep.rs    sleep marks: sessions waiting to be reflected on
-│   │   ├── src/adaptation.rs   the entry point: the brief, the batch, the decisions
-│   │   │   ├── finding.rs  a finding and the guards it passes
-│   │   │   ├── route.rs    where a finding goes on the ghost, and how it is applied
-│   │   │   ├── batch.rs    the pending items, the batch text, the person's answers
+│   │   ├── src/adaptation.rs   the entry point: the input, the brief
+│   │   │   ├── finding.rs  what the reflector proposes, as data
+│   │   │   ├── guards.rs   the guards every finding passes, and the check that builds the batch
+│   │   │   ├── route.rs    where a finding goes on the ghost
+│   │   │   ├── batch.rs    one batch per session: its store and its text
+│   │   │   ├── decide.rs   the person's answers, applied; dismiss
 │   │   │   ├── apply.rs    an accepted item written: a habit, a proposal, a note
-│   │   │   ├── save.rs     what a session saved in memory, numbered and kept per session
-│   │   │   ├── save_origin.rs  where a save came from: the person, the agent, a tool
-│   │   │   ├── removal.rs  a save or memory removed through the memory's declared delete
+│   │   │   ├── saves.rs    the journal's saves in the batch, and "remove <n>"
 │   │   │   ├── moves.rs    a bring-in's rules saved in memory, moved into its text
 │   │   │   ├── memory.rs   a persona memory written through its server, MCP over stdio
 │   │   │   └── ledger.rs   what reflections saw and the person decided
-│   │   ├── src/files.rs    whole-file writes
+│   │   ├── src/files.rs    the core's own files: whole writes, appends, reads as missing
 │   │   └── fixtures/session.json  the fixture session packed, for the tests that read one
 │   ├── shell/claude/       crate `shell-claude`: the ghost in Claude Code; builds bin `ghost-claude`
 │   │   ├── Justfile        `ghost::*` verb surface (install/uninstall/on/off/status/rollback/validate)
-│   │   ├── src/main.rs     the CLI, the hook answer in Claude's JSON (always exit 0), the install verbs
+│   │   ├── src/main.rs     the dispatch, the hook answer in Claude's JSON (always exit 0)
+│   │   ├── src/cli.rs      the command line: each entry point and install verb
 │   │   ├── src/hook.rs     Claude's own input, turned into the call infusion takes
-│   │   ├── src/installed.rs  what Claude Code has installed, from its own records, cached under the state dir
-│   │   ├── src/transcript.rs   Claude's transcripts, located and packed: its session source
-│   │   ├── src/mcp.rs      the on-demand carrier as an MCP server on stdio
+│   │   ├── src/installed.rs  what Claude Code has installed, cached under the state dir, with
+│   │   │                    installed/records.rs (its records) and installed/servers.rs (its MCP servers)
+│   │   ├── src/transcript.rs   Claude's transcripts, located: its session source
+│   │   ├── src/packer.rs   a transcript's lines packed as said, told, did, touched, friction
+│   │   ├── src/mcp.rs      the on-demand carrier as an MCP server on stdio: the genome
+│   │   │   └── tools.rs    its tools: expression, sleep, waiting and adaptation
 │   │   ├── src/validate.rs every `ghost-in-shell` declaration in resources/ and the plugin
 │   │   ├── src/package.rs  the ghost's package: its plugin and binary staged into a prefix
 │   │   ├── src/reuse.rs    the reuse check: mAId's plugin in Claude Code, this checkout's or not
 │   │   ├── src/install.rs  the ghost's install: profile, reuse or install plain, plugin, record
+│   │   ├── src/dry_run.rs  `install --dry-run`: what it would do, nothing written
 │   │   ├── src/plugins.rs  Claude Code's plugin commands, as the install runs them
 │   │   ├── src/switch.rs   on and off, at a scope
 │   │   ├── src/status.rs   ghost status: each bring-in as the ghost sees it, what waits
@@ -1542,7 +1551,9 @@ move back by the link alone, with nothing registered again. It builds
 validate --strict` on the `maid` plugin as plain stages it. Free.
 
 `MAID_PAID=1 CLAUDE_BIN=$(command -v claude) cargo test -p ghost-in-shell-tests --test claude_paid <test> -- --ignored --test-threads 1`,
-in the dev shell, runs Claude Code with a real model: one test at a time,
+in the dev shell, runs Claude Code with a real model (`MAID_PAID_RUNS=<n>`
+sets the repeated tests' runs; `MAID_PAID_BYPASS=1` runs a session with
+`--dangerously-skip-permissions`, as the person runs the ghost): one test at a time,
 its model calls only as granted. `CLAUDE_BIN` is the user's `claude`
 launcher, not the raw Claude Code binary: the launcher supplies the model
 access, and the raw binary run alone fails to authenticate. It keeps the

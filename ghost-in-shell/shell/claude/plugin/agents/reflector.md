@@ -29,9 +29,10 @@ The brief names:
   own or borrowed, route, and for a memory its store and index; and
   `harness`;
 - what this session **already decided**: do not propose it again;
-- what this session **saved in memory**: each save's memory, path, where
-  its call is, its text, and where the core counts it came from (your
-  words, the agent's own, or tool or web content).
+- what this session **saved in memory**, as the save journal recorded
+  each call: the memory, the tool, the path, when, and what it wrote,
+  and why it cannot be removed when it cannot. Read the experience
+  around that time to see whose words it came from.
 
 Read a target's memory index before proposing a habit for
 it, so you never propose what is already there, and so you see what a

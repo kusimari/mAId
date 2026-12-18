@@ -32,19 +32,12 @@ fn setup() -> (TempDir, Infusion) {
     );
     let vendor = dir.path().join("vendor");
     fs::create_dir_all(vendor.join(".claude-plugin")).unwrap();
-    fs::write(
-        vendor.join(".claude-plugin/plugin.json"),
-        r#"{"name":"document-skills"}"#,
-    )
-    .unwrap();
+    fs::write(vendor.join(".claude-plugin/plugin.json"), r#"{"name":"document-skills"}"#).unwrap();
     claude.plugin("document-skills@anthropic-agent-skills", &vendor);
     claude.mcp("chrome-devtools", "/bin/true", &[]);
     let conf = dir.path().join("config/maid");
     let ctx = Infusion {
-        config: Config {
-            state: dir.path().join("state"),
-            candidates: true,
-        },
+        config: Config { state: dir.path().join("state"), candidates: true },
         host: Host::default(),
         source: Box::new(Transcripts { projects: None }),
         installed: Box::new(Claude {
@@ -60,10 +53,7 @@ fn fits(ctx: &Infusion, prompt: &str, cwd: &Path) -> Vec<(String, String)> {
     let call = Call {
         carrier: Carrier::Transient,
         prompt: Some(prompt.into()),
-        at: Where {
-            cwd: Some(cwd.to_path_buf()),
-            ..Where::default()
-        },
+        at: Where { cwd: Some(cwd.to_path_buf()), ..Where::default() },
         ..Call::default()
     };
     expression(ctx, &call)
@@ -87,11 +77,7 @@ fn the_shipped_declarations_fit_the_work_they_name() {
 
     let spec = fits(&ctx, "plan a feature for the parser", &repo);
     assert_eq!(spec[0].0, "fit.mAId.kdevkit", "{spec:?}");
-    assert!(
-        spec[0].1.contains("### Phase-gating cues"),
-        "kdevkit's rules section:\n{}",
-        spec[0].1
-    );
+    assert!(spec[0].1.contains("### Phase-gating cues"), "kdevkit's rules section:\n{}", spec[0].1);
 
     let write = fits(&ctx, "rewrite this paragraph", &plain);
     assert_eq!(write.len(), 1, "{write:?}");
@@ -123,19 +109,13 @@ fn kdevkit_points_at_the_feature_spec_for_the_branch() {
     let call = Call {
         carrier: Carrier::Transient,
         prompt: Some("carry on".into()),
-        at: Where {
-            cwd: Some(repo.clone()),
-            ..Where::default()
-        },
+        at: Where { cwd: Some(repo.clone()), ..Where::default() },
         ..Call::default()
     };
     let items = expression(&ctx, &call).unwrap();
     let text = &items[0].text;
     assert!(text.contains("specs/feature/hooks.md"), "{text}");
-    assert!(
-        text.contains("goal: Feature: hooks\n  state: dev\n  next: review"),
-        "{text}"
-    );
+    assert!(text.contains("goal: Feature: hooks\n  state: dev\n  next: review"), "{text}");
 }
 
 /// Claude Code places a hook's context whole only up to 10,000 characters,
@@ -174,43 +154,22 @@ fn the_genome_of_this_repos_install_with_a_second_part_stays_small() {
     .unwrap();
     server["_meta"]["ghost-in-shell"]["persona"] = "work".into();
     fs::create_dir_all(work.join("servers/work-memory")).unwrap();
-    fs::write(
-        work.join("servers/work-memory/server.json"),
-        server.to_string(),
-    )
-    .unwrap();
+    fs::write(work.join("servers/work-memory/server.json"), server.to_string()).unwrap();
     claude.plugin("work@work", &work);
     let work_store = dir.path().join("work-store").display().to_string();
     claude.mcp("work-memory", "/bin/pensieve", &["--store", &work_store]);
     let conf = dir.path().join("config/maid/writing-style");
     let call = Call {
         carrier: Carrier::Transient,
-        at: Where {
-            cwd: Some(dir.path().to_path_buf()),
-            ..Where::default()
-        },
+        at: Where { cwd: Some(dir.path().to_path_buf()), ..Where::default() },
         ..Call::default()
     };
-    let text: String = infusion::genome(&ctx, &call)
-        .unwrap()
-        .into_iter()
-        .map(|i| i.text)
-        .collect();
-    eprintln!(
-        "genome: {} bytes, {} lines",
-        text.len(),
-        text.lines().count()
-    );
-    assert!(
-        text.contains("personal-memory") && text.contains("work-review"),
-        "{text}"
-    );
+    let text: String = infusion::genome(&ctx, &call).unwrap().into_iter().map(|i| i.text).collect();
+    eprintln!("genome: {} bytes, {} lines", text.len(), text.lines().count());
+    assert!(text.contains("personal-memory") && text.contains("work-review"), "{text}");
     // writing-style's older files are named where they are bound, so the
     // skill never reads a default path.
-    let style = text
-        .lines()
-        .find(|l| l.starts_with("  writing-style: "))
-        .unwrap_or_default();
+    let style = text.lines().find(|l| l.starts_with("  writing-style: ")).unwrap_or_default();
     assert!(
         style.ends_with(&format!(
             "; locations: learned {}, promoted {}",

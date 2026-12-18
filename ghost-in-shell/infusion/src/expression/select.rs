@@ -53,11 +53,7 @@ impl Selector for Lookup {
             .collect();
         // Stable: ties keep index order.
         scored.sort_by_key(|s| std::cmp::Reverse(s.0));
-        scored
-            .into_iter()
-            .take(cap)
-            .map(|(_, m)| m.clone())
-            .collect()
+        scored.into_iter().take(cap).map(|(_, m)| m.clone()).collect()
     }
 }
 
@@ -104,9 +100,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Fixture {
-            Fixture {
-                dir: TempDir::new().unwrap(),
-            }
+            Fixture { dir: TempDir::new().unwrap() }
         }
 
         /// A part of `persona` with a memory on `store`, its index bound
@@ -143,39 +137,18 @@ mod tests {
         let store = f.part("home", "personal", "memory/MEMORY.md", INDEX);
         let (all, bad) = memories(&f.ghost(), None);
         assert!(bad.is_empty(), "{bad:?}");
-        assert_eq!(
-            titles(&all),
-            ["Deploy steps", "Coffee", "Release notes style"]
-        );
+        assert_eq!(titles(&all), ["Deploy steps", "Coffee", "Release notes style"]);
         assert_eq!(all[0].file, store.join("memory/deploy.md"));
         assert_eq!(all[0].persona.as_deref(), Some("personal"));
-        let q = Query {
-            prompt: "write the release notes",
-            ..Query::default()
-        };
-        assert_eq!(
-            titles(&Lookup.select(&q, &all, 3)),
-            ["Release notes style", "Deploy steps"]
-        );
-        let tie = Query {
-            prompt: "release notes for this deploy",
-            ..Query::default()
-        };
+        let q = Query { prompt: "write the release notes", ..Query::default() };
+        assert_eq!(titles(&Lookup.select(&q, &all, 3)), ["Release notes style", "Deploy steps"]);
+        let tie = Query { prompt: "release notes for this deploy", ..Query::default() };
         assert_eq!(
             titles(&Lookup.select(&tie, &all, 1)),
             ["Deploy steps"],
             "ties keep index order"
         );
-        assert!(Lookup
-            .select(
-                &Query {
-                    prompt: "hello",
-                    ..Query::default()
-                },
-                &all,
-                3
-            )
-            .is_empty());
+        assert!(Lookup.select(&Query { prompt: "hello", ..Query::default() }, &all, 3).is_empty());
     }
 
     #[test]
@@ -183,10 +156,8 @@ mod tests {
         let f = Fixture::new();
         f.part("home", "personal", "memory/MEMORY.md", INDEX);
         let (all, _) = memories(&f.ghost(), None);
-        let q = Query {
-            prompt: "how is the release deployed",
-            about: ["coffee".to_string()].into(),
-        };
+        let q =
+            Query { prompt: "how is the release deployed", about: ["coffee".to_string()].into() };
         assert_eq!(
             titles(&Lookup.select(&q, &all, 3)),
             ["Deploy steps", "Release notes style", "Coffee"],
@@ -197,11 +168,7 @@ mod tests {
     #[test]
     fn an_index_or_a_memory_that_leaves_the_store_is_not_read() {
         let f = Fixture::new();
-        for (name, index) in [
-            ("abs", "/etc/passwd"),
-            ("up", "../x/MEMORY.md"),
-            ("empty", ""),
-        ] {
+        for (name, index) in [("abs", "/etc/passwd"), ("up", "../x/MEMORY.md"), ("empty", "")] {
             f.part(name, "personal", index, INDEX);
         }
         let store = f.part("link", "personal", "memory/out.md", "");
@@ -245,18 +212,8 @@ mod tests {
     #[test]
     fn only_the_acting_personas_memories_when_one_is_known() {
         let f = Fixture::new();
-        f.part(
-            "home",
-            "personal",
-            "memory/MEMORY.md",
-            "- [Mine](a.md) - mine\n",
-        );
-        f.part(
-            "job",
-            "work",
-            "memory/MEMORY.md",
-            "- [Theirs](b.md) - theirs\n",
-        );
+        f.part("home", "personal", "memory/MEMORY.md", "- [Mine](a.md) - mine\n");
+        f.part("job", "work", "memory/MEMORY.md", "- [Theirs](b.md) - theirs\n");
         assert_eq!(titles(&memories(&f.ghost(), Some("work")).0), ["Theirs"]);
         assert_eq!(titles(&memories(&f.ghost(), None).0), ["Mine", "Theirs"]);
     }
@@ -273,10 +230,7 @@ mod tests {
         f.part("home", "personal", "memory/MEMORY.md", INDEX);
         let (all, _) = memories(&f.ghost(), None);
         let picked: &dyn Selector = &Last;
-        assert_eq!(
-            titles(&picked.select(&Query::default(), &all, 1)),
-            ["Release notes style"]
-        );
+        assert_eq!(titles(&picked.select(&Query::default(), &all, 1)), ["Release notes style"]);
     }
 
     #[test]

@@ -21,10 +21,9 @@ impl Reuse {
     pub fn said(&self, install: &str) -> String {
         match self {
             Reuse::Reused(v) => format!("reused: mAId's plugin is this checkout's ({v})"),
-            Reuse::Disabled(v) => format!(
-                "{}; reused as it is, not re-enabled ({v})",
-                crate::install::DISABLED
-            ),
+            Reuse::Disabled(v) => {
+                format!("{}; reused as it is, not re-enabled ({v})", crate::install::DISABLED)
+            }
             Reuse::Install(why) => format!("{why}; {install}"),
         }
     }
@@ -45,11 +44,7 @@ impl fmt::Display for Why {
                 write!(f, "mAId's plugin is at {found}, this checkout's is {want}")
             }
             Why::NotUnderstood(n) => {
-                write!(
-                    f,
-                    "Claude Code's records are not understood: {}",
-                    n.join("; ")
-                )
+                write!(f, "Claude Code's records are not understood: {}", n.join("; "))
             }
         }
     }
@@ -64,9 +59,7 @@ fn plain_in(units: Vec<Unit>) -> Option<Unit> {
     units.into_iter().find(|u| {
         u.kind == Kind::Plugin
             && u.name == PLAIN
-            && u.from
-                .as_ref()
-                .is_some_and(|o| o.marketplace == MARKETPLACE)
+            && u.from.as_ref().is_some_and(|o| o.marketplace == MARKETPLACE)
     })
 }
 
@@ -86,9 +79,7 @@ pub fn check(installed: &dyn Installed, want: &str) -> anyhow::Result<Reuse> {
         return Ok(Reuse::Install(Why::NotInstalled));
     };
     if !unit.enabled {
-        return Ok(Reuse::Disabled(
-            version_of(&unit).unwrap_or_else(|| "no version".into()),
-        ));
+        return Ok(Reuse::Disabled(version_of(&unit).unwrap_or_else(|| "no version".into())));
     }
     match version_of(&unit) {
         Some(v) if v == want => Ok(Reuse::Reused(v)),
@@ -112,10 +103,7 @@ mod tests {
 
     impl Installed for Shell {
         fn read(&self, _: Option<&Path>) -> anyhow::Result<ghost::installed::Listing> {
-            Ok(ghost::installed::Listing {
-                units: self.0.clone(),
-                not_understood: self.1.clone(),
-            })
+            Ok(ghost::installed::Listing { units: self.0.clone(), not_understood: self.1.clone() })
         }
     }
 
@@ -125,10 +113,7 @@ mod tests {
         Unit {
             manifest: Some(m),
             enabled,
-            from: Some(Origin {
-                marketplace: "maid".into(),
-                ..Origin::default()
-            }),
+            from: Some(Origin { marketplace: "maid".into(), ..Origin::default() }),
             ..Unit::new(Kind::Plugin, "maid@maid")
         }
     }
@@ -137,10 +122,7 @@ mod tests {
     fn plain_is_reused_only_when_its_plugin_is_this_checkouts_and_on() {
         let dir = TempDir::new().unwrap();
         let at = |units, shapes| check(&Shell(units, shapes), "1.0.0-a").unwrap();
-        assert_eq!(
-            at(vec![maid(&dir, "1.0.0-a", true)], vec![]),
-            Reuse::Reused("1.0.0-a".into())
-        );
+        assert_eq!(at(vec![maid(&dir, "1.0.0-a", true)], vec![]), Reuse::Reused("1.0.0-a".into()));
         assert_eq!(at(vec![], vec![]), Reuse::Install(Why::NotInstalled));
         assert_eq!(
             at(vec![maid(&dir, "1.0.0-a", false)], vec![]),
@@ -153,16 +135,10 @@ mod tests {
         );
         assert_eq!(
             at(vec![maid(&dir, "1.0.0-b", true)], vec![]),
-            Reuse::Install(Why::Other {
-                found: "1.0.0-b".into(),
-                want: "1.0.0-a".into()
-            })
+            Reuse::Install(Why::Other { found: "1.0.0-b".into(), want: "1.0.0-a".into() })
         );
         assert!(matches!(
-            at(
-                vec![maid(&dir, "1.0.0-a", true)],
-                vec!["x: shape not understood".into()]
-            ),
+            at(vec![maid(&dir, "1.0.0-a", true)], vec!["x: shape not understood".into()]),
             Reuse::Install(Why::NotUnderstood(_))
         ));
     }
@@ -171,10 +147,7 @@ mod tests {
     fn a_plugin_named_maid_from_another_marketplace_is_not_maids() {
         let dir = TempDir::new().unwrap();
         let mut other = maid(&dir, "1.0.0-a", true);
-        other.from = Some(Origin {
-            marketplace: "elsewhere".into(),
-            ..Origin::default()
-        });
+        other.from = Some(Origin { marketplace: "elsewhere".into(), ..Origin::default() });
         assert_eq!(
             check(&Shell(vec![other], vec![]), "1.0.0-a").unwrap(),
             Reuse::Install(Why::NotInstalled)

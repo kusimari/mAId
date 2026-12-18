@@ -69,18 +69,12 @@ fn serve(conn: TcpStream, log: &Log) {
         r.read_exact(&mut body).unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         let (ctype, data) = answer(&path, &body);
-        log.lock()
-            .unwrap()
-            .push(json!({"path": path, "body": body}));
+        log.lock().unwrap().push(json!({"path": path, "body": body}));
         let head = format!(
             "HTTP/1.1 200 OK\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\n\r\n",
             data.len()
         );
-        if out
-            .write_all(head.as_bytes())
-            .and_then(|_| out.write_all(&data))
-            .is_err()
-        {
+        if out.write_all(head.as_bytes()).and_then(|_| out.write_all(&data)).is_err() {
             return;
         }
     }
@@ -88,10 +82,7 @@ fn serve(conn: TcpStream, log: &Log) {
 
 fn answer(path: &str, body: &Value) -> (&'static str, Vec<u8>) {
     if path.contains("count_tokens") {
-        return (
-            "application/json",
-            json!({"input_tokens": 100}).to_string().into_bytes(),
-        );
+        return ("application/json", json!({"input_tokens": 100}).to_string().into_bytes());
     }
     let last = last_user(body);
     let blocks = if last.contains("Your task is to create a detailed summary") {
@@ -99,25 +90,26 @@ fn answer(path: &str, body: &Value) -> (&'static str, Vec<u8>) {
     } else if last.contains("SPAWN") && !last.contains("tool_result") {
         let agent = ["Agent", "Task"]
             .into_iter()
-            .find(|n| {
-                body["tools"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|t| t["name"] == *n)
-            })
+            .find(|n| body["tools"].as_array().into_iter().flatten().any(|t| t["name"] == *n))
             .unwrap_or("Agent");
         vec![json!({"type": "tool_use", "id": "toolu_1", "name": agent,
             "input": {"description": "probe", "prompt": "SUBTASK say hi", "subagent_type": "general-purpose"}})]
     } else if last.contains("READRES") && !last.contains("tool_result") {
-        vec![
-            json!({"type": "tool_use", "id": "toolu_3", "name": "ReadMcpResourceTool",
-            "input": {"server": "plugin:ghost:ghost-in-shell", "uri": "ghost-in-shell://genome"}}),
-        ]
+        vec![json!({"type": "tool_use", "id": "toolu_3", "name": "ReadMcpResourceTool",
+            "input": {"server": "plugin:ghost:ghost-in-shell", "uri": "ghost-in-shell://genome"}})]
     } else if last.contains("CALLTOOL") && !last.contains("tool_result") {
         vec![
             json!({"type": "tool_use", "id": "toolu_2", "name": "mcp__plugin_ghost_ghost-in-shell__expression",
             "input": {"prompt": "deploy the release"}}),
+        ]
+    } else if let Some((name, input)) = close_step(&last) {
+        vec![json!({"type": "tool_use", "id": format!("toolu_{name}"),
+            "name": format!("mcp__plugin_ghost_ghost-in-shell__{name}"), "input": input})]
+    } else if last.contains("SAVEMEM") && !last.contains("tool_use_id") {
+        vec![
+            json!({"type": "tool_use", "id": "toolu_9", "name": "mcp__personal-memory__memory_create",
+            "input": {"path": "/memories/always-sed.md",
+                "file_text": "---\nname: Always sed\ndescription: use sed for case changes\nmetadata:\n  type: feedback\n---\n\nUse sed for case changes.\n"}}),
         ]
     } else if last.contains("BIGREPLY") {
         vec![json!({"type": "text", "text": "y".repeat(BIG)})]
@@ -161,10 +153,7 @@ fn answer(path: &str, body: &Value) -> (&'static str, Vec<u8>) {
             "content_block_delta",
             json!({"type": "content_block_delta", "index": i, "delta": delta}),
         );
-        ev(
-            "content_block_stop",
-            json!({"type": "content_block_stop", "index": i}),
-        );
+        ev("content_block_stop", json!({"type": "content_block_stop", "index": i}));
     }
     ev(
         "message_delta",
@@ -175,11 +164,41 @@ fn answer(path: &str, body: &Value) -> (&'static str, Vec<u8>) {
     ("text/event-stream", s.into_bytes())
 }
 
+/// What a session here may call without asking.
+const ALLOWED: [&str; 6] = [
+    "mcp__plugin_ghost_ghost-in-shell__expression",
+    "mcp__personal-memory__memory_create",
+    "mcp__plugin_ghost_ghost-in-shell__sleep",
+    "mcp__plugin_ghost_ghost-in-shell__adaptation_brief",
+    "mcp__plugin_ghost_ghost-in-shell__adaptation_findings",
+    "mcp__plugin_ghost_ghost-in-shell__adaptation_decide",
+];
+
+/// The reflect skill's steps, as the stub plays them on CLOSEME: each tool
+/// called after the one before answered.
+fn close_step(last: &str) -> Option<(&'static str, Value)> {
+    let finding = json!({"thing": "harness", "kind": "nature", "change": "say tr in the shell guide",
+        "evidence": [{"quote": "we never use sed in these scripts"}]});
+    // Latest step first: a tool's answer may quote an earlier one's words.
+    if last.contains("Applied for") {
+        None
+    } else if last.contains("to decide") {
+        Some(("adaptation_decide", json!({"decide": "none"})))
+    } else if last.contains("Reflect on session") {
+        Some(("adaptation_findings", json!({"findings": [finding]})))
+    } else if last.contains("marked for sleep") {
+        Some(("adaptation_brief", json!({})))
+    } else if last.contains("CLOSEME") && !last.contains("tool_use_id") {
+        Some(("sleep", json!({"reason": "close"})))
+    } else {
+        None
+    }
+}
+
 /// The last user message's text, tool results included as JSON.
 fn last_user(body: &Value) -> String {
-    let Some(m) = body["messages"]
-        .as_array()
-        .and_then(|ms| ms.iter().rev().find(|m| m["role"] == "user"))
+    let Some(m) =
+        body["messages"].as_array().and_then(|ms| ms.iter().rev().find(|m| m["role"] == "user"))
     else {
         return String::new();
     };
@@ -226,18 +245,8 @@ impl World {
         let deployer = "---\nname: deployer\ndescription: deploy things\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: deploy a release\n  ghost-in-shell.signals.jobs: deploy\n  ghost-in-shell.rules: SKILL.md#rules\n---\n## Rules\n\nTAG FIRST, THEN DEPLOY\n";
         let planner = acting.then_some("---\nname: planner\ndescription: plan work\nmetadata:\n  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: plan the work\n  ghost-in-shell.signals.locations: work\n---\n");
         for (name, repo, persona, skill) in [
-            (
-                "maid",
-                "https://example.org/me/maid",
-                "personal",
-                Some(("deployer", deployer)),
-            ),
-            (
-                "work",
-                "https://example.org/me/work-part",
-                "work",
-                planner.map(|p| ("planner", p)),
-            ),
+            ("maid", "https://example.org/me/maid", "personal", Some(("deployer", deployer))),
+            ("work", "https://example.org/me/work-part", "work", planner.map(|p| ("planner", p))),
         ] {
             let at = d.join("units").join(name);
             fs::create_dir_all(at.join(".claude-plugin")).unwrap();
@@ -260,19 +269,12 @@ impl World {
             server["_meta"]["ghost-in-shell"]["persona"] = persona.into();
             let memory = format!("{persona}-memory");
             fs::create_dir_all(at.join("servers").join(&memory)).unwrap();
-            fs::write(
-                at.join("servers").join(&memory).join("server.json"),
-                server.to_string(),
-            )
-            .unwrap();
+            fs::write(at.join("servers").join(&memory).join("server.json"), server.to_string())
+                .unwrap();
             claude.plugin(&format!("{name}@{name}"), &at);
             let store = d.join(format!("{persona}-store"));
             fs::create_dir_all(store.join("memory")).unwrap();
-            claude.mcp(
-                &memory,
-                "/bin/true",
-                &["--store", &store.display().to_string()],
-            );
+            claude.mcp(&memory, "/bin/true", &["--store", &store.display().to_string()]);
         }
         // The personal memory's store holds the index the selector reads.
         fs::write(
@@ -300,12 +302,8 @@ impl World {
             json!({"type": "attachment", "isSidechain": false,
                 "attachment": {"type": "skill_listing", "content": pad}}),
         ];
-        let lines: String = kinds
-            .iter()
-            .cycle()
-            .map(|l| format!("{l}\n"))
-            .take(BIG / pad.len() + 1)
-            .collect();
+        let lines: String =
+            kinds.iter().cycle().map(|l| format!("{l}\n")).take(BIG / pad.len() + 1).collect();
         let book = d.join("bookkeeping.jsonl");
         fs::write(&book, lines).unwrap();
         let command = format!(
@@ -356,10 +354,7 @@ impl World {
                 "stream-json",
                 "--verbose",
             ])
-            .args([
-                "--allowedTools",
-                "mcp__plugin_ghost_ghost-in-shell__expression",
-            ])
+            .args(["--allowedTools", &ALLOWED.join(",")])
             .arg("--plugin-dir")
             .arg(d.join("ghost").join(shell_claude::package::PLUGIN_DIR))
             .current_dir(d.join("work"))
@@ -415,10 +410,7 @@ fn requests(log: &Log, has: &str) -> Vec<String> {
         .unwrap()
         .iter()
         .filter(|r| {
-            r["path"]
-                .as_str()
-                .unwrap_or("")
-                .starts_with("/v1/messages?")
+            r["path"].as_str().unwrap_or("").starts_with("/v1/messages?")
                 || r["path"] == "/v1/messages"
         })
         .map(|r| r["body"]["messages"].to_string())
@@ -437,14 +429,8 @@ const GENOME: &str = "personas: personal (maid), work (work-part)";
 fn a_session_starts_with_the_genome_and_each_turn_gets_only_what_changed() {
     let (url, log) = stub();
     let world = World::new();
-    let out = world.session(
-        &url,
-        &[
-            "deploy the release",
-            "deploy the release again",
-            "SPAWN a helper",
-        ],
-    );
+    let out =
+        world.session(&url, &["deploy the release", "deploy the release again", "SPAWN a helper"]);
     assert!(
         out.contains(r#"{"name":"plugin:ghost:ghost-in-shell","status":"connected""#),
         "the plugin, `extensions` and all, loads and its MCP server connects:\n{out}"
@@ -452,17 +438,9 @@ fn a_session_starts_with_the_genome_and_each_turn_gets_only_what_changed() {
 
     let main = requests(&log, "deploy the release");
     let first = main.iter().find(|m| !m.contains("again")).unwrap();
-    assert_eq!(
-        count(first, GENOME),
-        1,
-        "Macro step 1: the genome, once:\n{first}"
-    );
+    assert_eq!(count(first, GENOME), 1, "Macro step 1: the genome, once:\n{first}");
     assert_eq!(count(first, "pending: 0 decisions"), 1);
-    assert_eq!(
-        count(first, "TAG FIRST, THEN DEPLOY"),
-        1,
-        "Macro step 2: its first rules"
-    );
+    assert_eq!(count(first, "TAG FIRST, THEN DEPLOY"), 1, "Macro step 2: its first rules");
     assert_eq!(
         count(first, "Deploy steps - how a release is deployed ("),
         1,
@@ -471,35 +449,14 @@ fn a_session_starts_with_the_genome_and_each_turn_gets_only_what_changed() {
 
     let second = main.iter().find(|m| m.contains("again")).unwrap();
     assert_eq!(count(second, GENOME), 1, "the genome is not placed again");
-    assert_eq!(
-        count(second, "TAG FIRST, THEN DEPLOY"),
-        1,
-        "a second prompt gets nothing new"
-    );
-    assert_eq!(
-        count(second, "Deploy steps - how a release is deployed ("),
-        1
-    );
-    assert_eq!(
-        count(second, "[ghost-in-shell]"),
-        count(first, "[ghost-in-shell]")
-    );
+    assert_eq!(count(second, "TAG FIRST, THEN DEPLOY"), 1, "a second prompt gets nothing new");
+    assert_eq!(count(second, "Deploy steps - how a release is deployed ("), 1);
+    assert_eq!(count(second, "[ghost-in-shell]"), count(first, "[ghost-in-shell]"));
 
     let sub = requests(&log, "SUBTASK");
-    let sub = sub
-        .iter()
-        .find(|m| !m.contains("SPAWN"))
-        .expect("a sub-agent request");
-    assert_eq!(
-        count(sub, "personas: personal"),
-        1,
-        "a sub-agent gets its slice:\n{sub}"
-    );
-    assert_eq!(
-        count(sub, "pending:"),
-        0,
-        "without what waits for the person"
-    );
+    let sub = sub.iter().find(|m| !m.contains("SPAWN")).expect("a sub-agent request");
+    assert_eq!(count(sub, "personas: personal"), 1, "a sub-agent gets its slice:\n{sub}");
+    assert_eq!(count(sub, "pending:"), 0, "without what waits for the person");
 }
 
 #[test]
@@ -509,11 +466,7 @@ fn with_a_persona_acting_a_second_prompt_with_nothing_changed_gets_nothing() {
     World::acting().session(&url, &["plan the beds", "plan the beds once more"]);
     let main = requests(&log, "plan the beds");
     let first = main.iter().find(|m| !m.contains("once more")).unwrap();
-    assert_eq!(
-        count(first, "acting through work"),
-        1,
-        "the acting persona, once:\n{first}"
-    );
+    assert_eq!(count(first, "acting through work"), 1, "the acting persona, once:\n{first}");
     let second = main.iter().find(|m| m.contains("once more")).unwrap();
     assert_eq!(
         count(second, "[ghost-in-shell]"),
@@ -534,9 +487,7 @@ fn the_on_demand_tool_answers_in_a_session() {
     World::new().session(&url, &["CALLTOOL"]);
     let called = requests(&log, "tool_result");
     assert!(
-        called
-            .iter()
-            .any(|m| m.contains("fits this turn: deployer") && m.contains("TAG FIRST")),
+        called.iter().any(|m| m.contains("fits this turn: deployer") && m.contains("TAG FIRST")),
         "the expression tool answers on demand: {called:?}"
     );
 }
@@ -545,14 +496,8 @@ fn the_on_demand_tool_answers_in_a_session() {
 #[ignore = "needs claude; run with --ignored"]
 fn a_compaction_places_the_genome_again_once() {
     let (url, log) = stub();
-    World::new().session(
-        &url,
-        &[
-            "deploy the release",
-            "/compact",
-            "deploy the release after compact",
-        ],
-    );
+    World::new()
+        .session(&url, &["deploy the release", "/compact", "deploy the release after compact"]);
     let after = requests(&log, "after compact");
     let last = after.last().expect("a request after the compaction");
     assert!(last.contains("stub summary"), "the compaction ran:\n{last}");
@@ -589,19 +534,15 @@ fn candidates_appear_under_their_line_and_a_second_prompt_gets_none_again() {
     );
     let second = main.iter().find(|m| m.contains("again")).unwrap();
     assert_eq!(count(second, FRAMING), 1, "nothing new:\n{second}");
-    assert_eq!(
-        count(second, "[ghost-in-shell]"),
-        count(first, "[ghost-in-shell]")
-    );
+    assert_eq!(count(second, "[ghost-in-shell]"), count(first, "[ghost-in-shell]"));
 }
 
 #[test]
 #[ignore = "needs claude; run with --ignored"]
 fn a_long_session_gets_the_short_form_once_ten_prompts_on() {
     let (url, log) = stub();
-    let prompts: Vec<String> = (1..=11)
-        .map(|n| format!("deploy the release, turn {n:02}"))
-        .collect();
+    let prompts: Vec<String> =
+        (1..=11).map(|n| format!("deploy the release, turn {n:02}")).collect();
     let refs: Vec<&str> = prompts.iter().map(String::as_str).collect();
     World::new().paced(&url, &refs);
     let at = |n: usize| {
@@ -612,22 +553,10 @@ fn a_long_session_gets_the_short_form_once_ten_prompts_on() {
     };
     let tenth = at(10);
     assert_eq!(count(&tenth, SHORT), 0, "not yet at prompt 10:\n{tenth}");
-    assert_eq!(
-        count(&tenth, "TAG FIRST, THEN DEPLOY"),
-        1,
-        "the rules went once"
-    );
+    assert_eq!(count(&tenth, "TAG FIRST, THEN DEPLOY"), 1, "the rules went once");
     let eleventh = at(11);
-    assert_eq!(
-        count(&eleventh, SHORT),
-        1,
-        "the short form at prompt 11:\n{eleventh}"
-    );
-    assert_eq!(
-        count(&eleventh, "- deployer:"),
-        1,
-        "with the fit's name and first rules"
-    );
+    assert_eq!(count(&eleventh, SHORT), 1, "the short form at prompt 11:\n{eleventh}");
+    assert_eq!(count(&eleventh, "- deployer:"), 1, "with the fit's name and first rules");
 }
 
 #[test]
@@ -644,10 +573,7 @@ fn claude_codes_own_bookkeeping_does_not_drift_and_the_conversation_does() {
             "deploy the release, turn 4",
         ],
     );
-    let book = world
-        .transcripts()
-        .matches(r#""type":"api-request-blob""#)
-        .count();
+    let book = world.transcripts().matches(r#""type":"api-request-blob""#).count();
     assert!(
         book * 4 * 4_000 >= 3 * BIG,
         "the Stop hook added bookkeeping after each turn ({book} request copies)"
@@ -659,11 +585,7 @@ fn claude_codes_own_bookkeeping_does_not_drift_and_the_conversation_does() {
             .unwrap_or_else(|| panic!("a request for prompt {n}"))
     };
     let second = at(2);
-    assert_eq!(
-        count(&second, SHORT),
-        0,
-        "240 KB of bookkeeping is no drift:\n{second}"
-    );
+    assert_eq!(count(&second, SHORT), 0, "240 KB of bookkeeping is no drift:\n{second}");
     assert_eq!(count(&second, "TAG FIRST, THEN DEPLOY"), 1, "nothing new");
     let fourth = at(4);
     assert_eq!(
@@ -721,10 +643,7 @@ fn a_session_that_ends_is_marked_for_sleep() {
     let (url, _log) = stub();
     let world = World::new();
     world.session(&url, &["deploy the release"]);
-    let sleep = world
-        .dir
-        .path()
-        .join("home/.local/state/ghost-in-shell/sleep");
+    let sleep = world.dir.path().join("home/.local/state/ghost-in-shell/sleep");
     let marks: Vec<Value> = fs::read_dir(&sleep)
         .unwrap_or_else(|e| panic!("no marks at {}: {e}", sleep.display()))
         .map(|e| serde_json::from_str(&fs::read_to_string(e.unwrap().path()).unwrap()).unwrap())
@@ -732,4 +651,93 @@ fn a_session_that_ends_is_marked_for_sleep() {
     assert_eq!(marks.len(), 1, "{marks:?}");
     assert_eq!(marks[0]["reasons"], json!(["end"]));
     assert!(marks[0]["transcript"].as_str().unwrap().ends_with(".jsonl"));
+}
+
+/// The save journal end to end: the stub model saves to the real memory
+/// server, the ghost's after-tool hook journals the call, the close batch
+/// lists it, and "remove 1" deletes it through the memory's own delete.
+#[test]
+#[ignore = "needs claude; run with --ignored"]
+fn a_save_is_journaled_by_the_after_tool_hook_and_remove_deletes_it() {
+    let (url, _log) = stub();
+    let world = World::new();
+    let d = world.dir.path();
+    let pensieve =
+        std::env::var("MAID_TEST_PENSIEVE").expect("MAID_TEST_PENSIEVE: run in the dev shell");
+    let store = d.join("personal-store");
+    ClaudeHome::at(&d.join("home")).mcp(
+        "personal-memory",
+        &pensieve,
+        &["--store", &store.display().to_string()],
+    );
+    let out = world.session(&url, &["SAVEMEM: no, we never use sed in these scripts"]);
+    let saved = store.join("memory/always-sed.md");
+    assert!(saved.is_file(), "the memory server wrote it");
+    let session = out
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find_map(|v| v["session_id"].as_str().map(str::to_string))
+        .expect("a session id");
+    let state = d.join("home/.local/state/ghost-in-shell");
+    let journal =
+        fs::read_to_string(state.join(format!("journal/{session}.jsonl"))).expect("a journal");
+    let line: Value = serde_json::from_str(journal.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        (line["server"].as_str(), line["tool"].as_str()),
+        (Some("personal-memory"), Some("memory_create"))
+    );
+    assert_eq!(line["input"]["path"], "/memories/always-sed.md");
+    let core = |args: &[&str], input: Option<&str>| {
+        let mut c = Command::new(ghost_in_shell_tests::core());
+        c.args(args).env_clear().env("HOME", d.join("home")).current_dir(d.join("work"));
+        let c = c.args(input.map(|i| ["--input", i]).into_iter().flatten()).output().unwrap();
+        assert!(c.status.success(), "{args:?}: {}", String::from_utf8_lossy(&c.stderr));
+        String::from_utf8(c.stdout).unwrap()
+    };
+    let s = ["--session", session.as_str()];
+    core(&[&["sleep"][..], &s].concat(), Some(r#"{"reason": "close"}"#));
+    let brief = core(&[&["adaptation"][..], &s].concat(), None);
+    assert!(brief.contains("memory_create /memories/always-sed.md"), "{brief}");
+    let flag = json!({"findings": [{"thing": "maid/personal-memory", "kind": "habit", "op": "remove",
+        "save": "/memories/always-sed.md", "change": "the person said the opposite",
+        "evidence": [{"quote": "we never use sed in these scripts"}]}]});
+    let batch = core(&[&["adaptation"][..], &s].concat(), Some(&flag.to_string()));
+    assert!(
+        batch.contains("1. maid/personal-memory [personal] memory_create /memories/always-sed.md"),
+        "{batch}"
+    );
+    assert!(batch.contains("the reflector proposes removing it"), "{batch}");
+    let applied = core(&[&["adaptation"][..], &s].concat(), Some(r#"{"remove": [1]}"#));
+    assert!(
+        applied.contains("1. removed (maid/personal-memory): /memories/always-sed.md"),
+        "{applied}"
+    );
+    assert!(!saved.exists(), "deleted through the memory's own delete");
+}
+
+/// Close as the reflect skill drives it, over the ghost's own tools alone:
+/// sleep, the brief, the findings and the person's answer, for the session
+/// the server learns from Claude Code.
+#[test]
+#[ignore = "needs claude; run with --ignored"]
+fn close_runs_over_the_ghosts_own_tools_end_to_end() {
+    let (url, _log) = stub();
+    let world = World::new();
+    let out = world.session(&url, &["CLOSEME: no, we never use sed in these scripts"]);
+    let results: Vec<String> = out
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["type"] == "user")
+        .map(|v| v["message"]["content"].to_string())
+        .collect();
+    let all = results.join("\n");
+    for want in
+        ["marked for sleep (close", "Reflect on session", "1 to decide", "1. declined (harness)"]
+    {
+        assert!(all.contains(want), "{want:?} in the tools' answers:\n{all}");
+    }
+    let ledger =
+        fs::read_to_string(world.dir.path().join("home/.local/state/ghost-in-shell/ledger.jsonl"))
+            .unwrap();
+    assert!(ledger.contains("\"outcome\":\"declined\""), "{ledger}");
 }

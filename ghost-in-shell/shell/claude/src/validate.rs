@@ -12,9 +12,7 @@ pub fn validate(roots: &[PathBuf]) -> Result<usize, Vec<String>> {
     let errs: Vec<String> = units
         .iter()
         .filter_map(|(standard, p)| {
-            declaration(*standard, p)
-                .err()
-                .map(|e| format!("{}: {e}", p.display()))
+            declaration(*standard, p).err().map(|e| format!("{}: {e}", p.display()))
         })
         .collect();
     match errs.is_empty() {
@@ -85,10 +83,7 @@ mod tests {
             &dir.path().join("servers/s/server.json"),
             r#"{"name":"s","_meta":{"ghost-in-shell":{"contract":1,"scope":"turn","job":"j"}}}"#,
         );
-        write(
-            &dir.path().join("overlays/o/plugin.json"),
-            r#"{"name":"o"}"#,
-        );
+        write(&dir.path().join("overlays/o/plugin.json"), r#"{"name":"o"}"#);
         assert_eq!(check(&dir).unwrap(), 2);
         write(
             &dir.path().join("servers/s/server.json"),

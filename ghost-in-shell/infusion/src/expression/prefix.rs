@@ -27,54 +27,67 @@ pub fn place(
     candidates: &[Candidate],
 ) -> Result<Vec<Item>> {
     let offered: Vec<Item> = candidates.iter().map(Candidate::item).collect();
-    let offered_ids: BTreeSet<String> = offered.iter().map(|i| i.id.clone()).collect();
-    let (fresh_candidates, fresh_full): (Vec<Item>, Vec<Item>) =
+    let ids: BTreeSet<String> = offered.iter().map(|i| i.id.clone()).collect();
+    let (fresh_candidates, mut items): (Vec<Item>, Vec<Item>) =
         delivery::unheld(ctx, call, [essentials.items(), offered].concat())?
             .into_iter()
-            .partition(|i| offered_ids.contains(&i.id));
-
+            .partition(|i| ids.contains(&i.id));
     let record = Record::new(ctx.config.delivery());
-    let session = match (call.session.as_deref(), call.carrier, &call.prompt) {
-        (Some(s), Carrier::Append, Some(_)) => Some(s),
-        _ => None,
-    };
-    let drift = match session {
-        Some(s) => Some(Drift::read(record.state(s, drift::FILE)?.as_deref()).next(
-            conversation_size(ctx, call),
-            call.prompt.as_deref().map_or(0, |p| p.len() as u64),
-        )),
-        None => None,
-    };
+    let drift = drift_of(ctx, call, &record)?;
     let fits = essentials.fit_ids();
-    let full: BTreeSet<&str> = fresh_full.iter().map(|i| i.id.as_str()).collect();
-    let shorts: Vec<Short> = match &drift {
-        None => vec![],
-        Some(d) => {
-            let returning = d.returning(&fits);
-            essentials
-                .all
-                .iter()
-                .filter_map(|e| e.short.as_ref())
-                .filter(|s| !full.contains(s.id.as_str()))
-                .filter(|s| d.drifted() || returning.contains(&s.id))
-                .cloned()
-                .collect()
-        }
-    };
-
-    let mut items = fresh_full;
+    let full: BTreeSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    let shorts = drift.as_ref().map_or(vec![], |(_, d)| due(essentials, d, &fits, &full));
     if let Some(text) = essentials::short_form(&shorts) {
         let ids: Vec<&str> = shorts.iter().map(|s| s.id.as_str()).collect();
-        items.push(Item {
-            id: SHORT.into(),
-            text,
-            data: serde_json::json!({ "for": ids }),
-        });
+        items.push(Item { id: SHORT.into(), text, data: serde_json::json!({ "for": ids }) });
     }
     if !fresh_candidates.is_empty() {
         items.push(candidate::framing());
         items.extend(fresh_candidates);
     }
+    let sent = send(ctx, call, items)?;
+    if let Some((s, d)) = drift {
+        let sent_ids: BTreeSet<&str> = sent.iter().map(|i| i.id.as_str()).collect();
+        let whole = placed_whole(essentials, &d, &sent_ids);
+        record.set_state(s, drift::FILE, &d.after(fits, whole).write())?;
+    }
+    Ok(sent)
+}
+
+/// The session's drift after this prompt, on an append carrier with one.
+fn drift_of<'c>(
+    ctx: &Infusion,
+    call: &'c Call,
+    record: &Record,
+) -> Result<Option<(&'c str, Drift)>> {
+    let (Some(s), Carrier::Append, Some(prompt)) =
+        (call.session.as_deref(), call.carrier, &call.prompt)
+    else {
+        return Ok(None);
+    };
+    let d = Drift::read(record.state(s, drift::FILE)?.as_deref());
+    Ok(Some((s, d.next(conversation_size(ctx, call), prompt.len() as u64))))
+}
+
+/// The short forms due: all once drifted, else those whose fit returns,
+/// never one whose full item goes this turn.
+fn due(
+    essentials: &Essentials,
+    d: &Drift,
+    fits: &BTreeSet<String>,
+    full: &BTreeSet<&str>,
+) -> Vec<Short> {
+    let returning = d.returning(fits);
+    let shorts = essentials.all.iter().filter_map(|e| e.short.as_ref());
+    shorts
+        .filter(|s| !full.contains(s.id.as_str()) && (d.drifted() || returning.contains(&s.id)))
+        .cloned()
+        .collect()
+}
+
+/// Within the turn's budget, each item claimed as sent; the short form and
+/// the framing line are no marks in the record.
+fn send(ctx: &Infusion, call: &Call, items: Vec<Item>) -> Result<Vec<Item>> {
     let mut sent = vec![];
     for item in delivery::within(items, TURN_BYTES) {
         match item.id == SHORT || item.id == FRAMING {
@@ -82,14 +95,7 @@ pub fn place(
             false => sent.extend(delivery::claim(ctx, call, vec![item])?),
         }
     }
-    let sent = framed(sent);
-
-    if let (Some(s), Some(d)) = (session, drift) {
-        let sent_ids: BTreeSet<&str> = sent.iter().map(|i| i.id.as_str()).collect();
-        let whole = placed_whole(essentials, &d, &sent_ids);
-        record.set_state(s, drift::FILE, &d.after(fits, whole).write())?;
-    }
-    Ok(sent)
+    Ok(framed(sent))
 }
 
 /// `sent` without a framing line that ended up with no candidate under it:
@@ -110,11 +116,8 @@ fn placed_whole(essentials: &Essentials, d: &Drift, sent: &BTreeSet<&str>) -> bo
     if essentials.all.is_empty() {
         return false;
     }
-    let full: Vec<&str> = essentials
-        .all
-        .iter()
-        .filter_map(|e| e.full.as_ref().map(|f| f.id.as_str()))
-        .collect();
+    let full: Vec<&str> =
+        essentials.all.iter().filter_map(|e| e.full.as_ref().map(|f| f.id.as_str())).collect();
     (sent.contains(SHORT) && d.drifted())
         || d.placed.is_none()
         || (!full.is_empty() && full.iter().all(|id| sent.contains(id)))
@@ -125,10 +128,7 @@ fn placed_whole(essentials: &Essentials, d: &Drift, sent: &BTreeSet<&str>) -> bo
 /// read. `None` when it cannot be read, and drift then counts the prompts' bytes.
 fn conversation_size(ctx: &Infusion, call: &Call) -> Option<u64> {
     call.at.transcript.as_ref()?;
-    let at = Located {
-        subs: vec![],
-        ..ctx.source.locate(call.session.as_deref(), &call.at).ok()?
-    };
+    let at = Located { subs: vec![], ..ctx.source.locate(call.session.as_deref(), &call.at).ok()? };
     Some(ctx.source.pack(&at).ok()?.conversation_bytes())
 }
 
@@ -151,11 +151,7 @@ mod tests {
             "home",
             "personal",
             &[
-                (
-                    "deployer",
-                    "deploy a release",
-                    "- TAG FIRST\n- THEN DEPLOY\n- THIRD",
-                ),
+                ("deployer", "deploy a release", "- TAG FIRST\n- THEN DEPLOY\n- THIRD"),
                 ("writer", "draft an email", "SHORT LINES"),
             ],
             "- [Deploy steps](deploy.md) - how a release is deployed\n",
@@ -165,10 +161,7 @@ mod tests {
     fn turn(c: &Infusion, session: &str, prompt: &str, transcript: Option<&Path>) -> Vec<Item> {
         let call = Call {
             prompt: Some(prompt.into()),
-            at: Where {
-                transcript: transcript.map(Path::to_path_buf),
-                ..Where::default()
-            },
+            at: Where { transcript: transcript.map(Path::to_path_buf), ..Where::default() },
             ..call(Some(session), Carrier::Append, false)
         };
         expression(c, &call).unwrap()
@@ -185,37 +178,22 @@ mod tests {
         let c = ctx(dir.path());
         assert!(ids(&turn(&c, "s", "deploy the release", None)).contains(&"fit.home.deployer"));
         for n in 2..=10 {
-            assert!(
-                turn(&c, "s", "deploy the release", None).is_empty(),
-                "prompt {n}"
-            );
+            assert!(turn(&c, "s", "deploy the release", None).is_empty(), "prompt {n}");
         }
         let eleventh = turn(&c, "s", "deploy the release", None);
         assert_eq!(ids(&eleventh), [SHORT]);
         let text = &eleventh[0].text;
-        assert!(
-            text.contains("- acting through personal; its memory: home-memory ("),
-            "{text}"
-        );
-        assert!(
-            text.contains("- deployer:\n    TAG FIRST\n    THEN DEPLOY\n"),
-            "{text}"
-        );
+        assert!(text.contains("- acting through personal; its memory: home-memory ("), "{text}");
+        assert!(text.contains("- deployer:\n    TAG FIRST\n    THEN DEPLOY\n"), "{text}");
         assert!(!text.contains("THIRD"), "the first two rule lines only");
-        assert!(
-            turn(&c, "s", "deploy the release", None).is_empty(),
-            "placed again: nothing"
-        );
+        assert!(turn(&c, "s", "deploy the release", None).is_empty(), "placed again: nothing");
     }
 
     #[test]
     fn the_conversation_grown_two_hundred_kb_gets_the_short_form() {
         let dir = TempDir::new().unwrap();
         world(dir.path());
-        let c = Infusion {
-            source: Box::new(crate::testing::SaidLines),
-            ..ctx(dir.path())
-        };
+        let c = Infusion { source: Box::new(crate::testing::SaidLines), ..ctx(dir.path()) };
         let t = dir.path().join("t.jsonl");
         let said = |n: usize| format!("said {}\n", "x".repeat(n));
         let mut file = said(1_000);
@@ -245,17 +223,11 @@ mod tests {
         world(dir.path());
         let c = ctx(dir.path());
         turn(&c, "s", "deploy the release", None);
-        assert_eq!(
-            ids(&turn(&c, "s", "draft an email", None)),
-            ["fit.home.writer"]
-        );
+        assert_eq!(ids(&turn(&c, "s", "draft an email", None)), ["fit.home.writer"]);
         let back = turn(&c, "s", "deploy the release", None);
         assert_eq!(ids(&back), [SHORT]);
         assert!(back[0].text.contains("- deployer:"));
-        assert!(
-            !back[0].text.contains("acting through"),
-            "only what returned"
-        );
+        assert!(!back[0].text.contains("acting through"), "only what returned");
         assert!(turn(&c, "s", "deploy the release", None).is_empty());
     }
 
@@ -282,12 +254,10 @@ mod tests {
     #[test]
     fn the_turn_budget_counts_the_framing_line_and_cuts_candidates_last() {
         let dir = TempDir::new().unwrap();
-        let rules: Vec<String> = (0..3)
-            .map(|i| format!("RULE {i} {}\n", "TAG FIRST ".repeat(40)).repeat(40))
-            .collect();
-        let skills: Vec<(String, String)> = (0..3)
-            .map(|i| (format!("big{i}"), format!("deploy{i}")))
-            .collect();
+        let rules: Vec<String> =
+            (0..3).map(|i| format!("RULE {i} {}\n", "TAG FIRST ".repeat(40)).repeat(40)).collect();
+        let skills: Vec<(String, String)> =
+            (0..3).map(|i| (format!("big{i}"), format!("deploy{i}"))).collect();
         let spec: Vec<(&str, &str, &str)> = skills
             .iter()
             .zip(&rules)
@@ -295,12 +265,7 @@ mod tests {
             .collect();
         let long = "x".repeat(400);
         let index: String = (0..3)
-            .map(|i| {
-                format!(
-                    "- [deploy0 {i} {long}](m{i}{}.md) - deploy0 {long}\n",
-                    &long[..240]
-                )
-            })
+            .map(|i| format!("- [deploy0 {i} {long}](m{i}{}.md) - deploy0 {long}\n", &long[..240]))
             .collect();
         turn_part(dir.path(), "home", "personal", &spec, &index);
         let sent = turn(&ctx(dir.path()), "s", "deploy0 deploy1 deploy2", None);
@@ -308,10 +273,7 @@ mod tests {
         assert!(total <= TURN_BYTES, "{total} bytes");
         let fits = ids(&sent).iter().filter(|i| i.starts_with("fit.")).count();
         assert_eq!(fits, 3, "the essentials first: {:?}", ids(&sent));
-        let memories = ids(&sent)
-            .iter()
-            .filter(|i| i.starts_with("recall."))
-            .count();
+        let memories = ids(&sent).iter().filter(|i| i.starts_with("recall.")).count();
         assert!(
             (1..3).contains(&memories),
             "the budget cut some candidates, not all: {:?}",
@@ -336,10 +298,7 @@ mod tests {
         for _ in 0..5 {
             expression(&c, &asked).unwrap();
         }
-        assert!(
-            turn(&c, "s", "deploy the release", None).is_empty(),
-            "prompt 10"
-        );
+        assert!(turn(&c, "s", "deploy the release", None).is_empty(), "prompt 10");
         let reset = Call {
             prompt: Some("deploy the release".into()),
             ..call(Some("s"), Carrier::Append, true)
@@ -351,10 +310,7 @@ mod tests {
             "the reset cleared the count, so nothing has drifted"
         );
         for n in 2..=10 {
-            assert!(
-                turn(&c, "s", "deploy the release", None).is_empty(),
-                "prompt {n} after reset"
-            );
+            assert!(turn(&c, "s", "deploy the release", None).is_empty(), "prompt {n} after reset");
         }
         assert_eq!(ids(&turn(&c, "s", "deploy the release", None)), [SHORT]);
     }
@@ -372,10 +328,7 @@ mod tests {
         let prompt = "Fix data.sh so it prints only the second field of each line";
         let items = turn(&ctx(dir.path()), "s", prompt, None);
         assert_eq!(ids(&items)[0], FRAMING);
-        assert!(
-            items[1].text.contains("No awk in scripts - shell habit"),
-            "{items:?}"
-        );
+        assert!(items[1].text.contains("No awk in scripts - shell habit"), "{items:?}");
         let mut off = ctx(dir.path());
         off.config.candidates = false;
         assert!(turn(&off, "t", prompt, None).is_empty());
@@ -390,19 +343,13 @@ mod tests {
         let at = ids(&first).iter().position(|i| *i == FRAMING).unwrap();
         assert_eq!(ids(&first).iter().filter(|i| **i == FRAMING).count(), 1);
         assert!(first[at + 1].id.starts_with("recall."), "{first:?}");
-        assert!(
-            turn(&c, "s", "deploy the release", None).is_empty(),
-            "nothing changed"
-        );
+        assert!(turn(&c, "s", "deploy the release", None).is_empty(), "nothing changed");
     }
 
     #[test]
     fn a_framing_line_with_no_candidate_under_it_is_dropped() {
-        let item = |id: &str| Item {
-            id: id.into(),
-            text: String::new(),
-            data: serde_json::Value::Null,
-        };
+        let item =
+            |id: &str| Item { id: id.into(), text: String::new(), data: serde_json::Value::Null };
         assert_eq!(ids(&framed(vec![item("fit.a"), item(FRAMING)])), ["fit.a"]);
         let kept = framed(vec![item(FRAMING), item("recall.x")]);
         assert_eq!(ids(&kept), [FRAMING, "recall.x"]);

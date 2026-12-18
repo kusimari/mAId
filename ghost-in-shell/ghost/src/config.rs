@@ -43,16 +43,11 @@ impl Config {
             None => match get("XDG_STATE_HOME") {
                 Ok(Some(b)) => b,
                 // The XDG spec says to ignore a relative value.
-                _ => get("HOME")?
-                    .ok_or_else(|| anyhow!("HOME is not set"))?
-                    .join(".local/state"),
+                _ => get("HOME")?.ok_or_else(|| anyhow!("HOME is not set"))?.join(".local/state"),
             }
             .join(crate::NAME),
         };
-        Ok(Config {
-            state,
-            candidates: var(CANDIDATES).as_deref() != Some("off"),
-        })
+        Ok(Config { state, candidates: var(CANDIDATES).as_deref() != Some("off") })
     }
 
     pub fn shells(&self) -> PathBuf {
@@ -89,6 +84,11 @@ impl Config {
         self.state.join("briefed").join(format!("{session}.json"))
     }
 
+    /// Callers check the id (`delivery::check_id`) first.
+    pub fn journal(&self, session: &str) -> PathBuf {
+        self.state.join("journal").join(format!("{session}.jsonl"))
+    }
+
     pub fn ledger(&self) -> PathBuf {
         self.state.join("ledger.jsonl")
     }
@@ -100,10 +100,8 @@ mod tests {
     use std::collections::HashMap;
 
     fn from(pairs: &[(&str, &str)]) -> Result<Config> {
-        let vars: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+        let vars: HashMap<String, String> =
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         Config::from_vars(|k| vars.get(k).cloned())
     }
 
@@ -111,10 +109,7 @@ mod tests {
     fn the_state_sits_under_the_users_state_dir() {
         let c = from(&[("HOME", "/h")]).unwrap();
         assert_eq!(c.state, PathBuf::from("/h/.local/state/ghost-in-shell"));
-        assert_eq!(
-            c.shells(),
-            PathBuf::from("/h/.local/state/ghost-in-shell/shells")
-        );
+        assert_eq!(c.shells(), PathBuf::from("/h/.local/state/ghost-in-shell/shells"));
         let c = from(&[("HOME", "/h"), ("XDG_STATE_HOME", "/x")]).unwrap();
         assert_eq!(c.state, PathBuf::from("/x/ghost-in-shell"));
         let c = from(&[(STATE, "/s")]).unwrap();
@@ -132,15 +127,7 @@ mod tests {
     #[test]
     fn candidates_are_on_unless_switched_off() {
         assert!(from(&[("HOME", "/h")]).unwrap().candidates);
-        assert!(
-            from(&[("HOME", "/h"), (CANDIDATES, "on")])
-                .unwrap()
-                .candidates
-        );
-        assert!(
-            !from(&[("HOME", "/h"), (CANDIDATES, "off")])
-                .unwrap()
-                .candidates
-        );
+        assert!(from(&[("HOME", "/h"), (CANDIDATES, "on")]).unwrap().candidates);
+        assert!(!from(&[("HOME", "/h"), (CANDIDATES, "off")]).unwrap().candidates);
     }
 }

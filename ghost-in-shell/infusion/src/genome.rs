@@ -6,14 +6,12 @@ use crate::expression::delivery::deliver;
 use crate::expression::fit;
 use crate::expression::here::Here;
 use crate::sleep;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ghost::contract::Scope;
 use ghost::environment::{self, Readiness};
 use ghost::{BringIn, Declared, Persona};
 use serde::Serialize;
 use std::fmt::Write as _;
-use std::fs;
-use std::io;
 use std::path::Path;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -85,10 +83,8 @@ pub fn picture(ctx: &Infusion, here: &Here) -> Result<Picture> {
         .iter()
         .filter(|b| !matches!(b.declared, Declared::Unreadable { .. }))
         .partition(|b| b.declaration().is_some_and(|d| d.scope == Scope::Session));
-    let (session, turn) = (
-        session.into_iter().map(line).collect(),
-        turn.into_iter().map(line).collect(),
-    );
+    let (session, turn) =
+        (session.into_iter().map(line).collect(), turn.into_iter().map(line).collect());
     Ok(Picture {
         acting: fit::persona(&ghost, here),
         session,
@@ -104,16 +100,11 @@ pub fn picture(ctx: &Infusion, here: &Here) -> Result<Picture> {
 }
 
 pub(crate) fn state(b: &BringIn) -> Vec<String> {
-    state_keys(b)
-        .map(|k| b.value(k).map_or(format!("{k} not bound"), str::to_string))
-        .collect()
+    state_keys(b).map(|k| b.value(k).map_or(format!("{k} not bound"), str::to_string)).collect()
 }
 
 fn state_keys(b: &BringIn) -> impl Iterator<Item = &str> {
-    b.declaration()
-        .and_then(|d| d.state.as_ref())
-        .into_iter()
-        .flat_map(|s| s.keys())
+    b.declaration().and_then(|d| d.state.as_ref()).into_iter().flat_map(|s| s.keys())
 }
 
 fn line(b: &BringIn) -> Line {
@@ -139,102 +130,65 @@ fn line(b: &BringIn) -> Line {
     }
 }
 
-/// Decisions waiting for the person: one file each in the pending dir.
+/// Decisions waiting for the person, across every session's batch.
 pub fn pending(config: &ghost::config::Config) -> Result<Pending> {
-    let dir = config.pending();
-    let count = match fs::read_dir(&dir) {
-        Ok(rd) => rd
-            .flatten()
-            .filter(|e| {
-                let n = e.file_name();
-                let n = n.to_string_lossy();
-                !n.starts_with('.') && n.ends_with(".json")
-            })
-            .count(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
-        Err(e) => return Err(e).with_context(|| format!("cannot read {}", dir.display())),
-    };
-    Ok(Pending {
-        count,
-        at: dir.display().to_string(),
-    })
+    let count = crate::adaptation::batch::Batch::all(config)?.iter().map(|b| b.items.len()).sum();
+    Ok(Pending { count, at: config.pending().display().to_string() })
 }
 
 /// The picture in a few lines per section, in a stable order: all of
 /// it, or the slice a sub-session takes.
 pub fn render(p: &Picture, slice: Slice) -> String {
-    let mut s = String::new();
-    let personas: Vec<String> = p
-        .personas
-        .iter()
-        .map(|x| match &x.persona {
-            Some(name) => format!("{name} ({})", x.part),
-            None if !x.declared => format!("no persona ({}, nothing declared)", x.part),
-            None => format!("no persona ({})", x.part),
-        })
-        .collect();
-    let _ = writeln!(
-        s,
-        "personas: {}",
-        match personas.is_empty() {
-            true => "none (nothing installed says)".to_string(),
-            false => personas.join(", "),
-        }
-    );
-    let _ = writeln!(
-        s,
-        "acting through: {}",
-        p.acting
-            .as_deref()
-            .unwrap_or("not known; ask which persona this work is for")
-    );
-    for (title, lines) in [
-        ("session bring-ins", &p.session),
-        ("turn bring-ins", &p.turn),
-    ] {
+    let personas: Vec<String> = p.personas.iter().map(persona).collect();
+    let personas = if personas.is_empty() {
+        "none (nothing installed says)".into()
+    } else {
+        personas.join(", ")
+    };
+    let acting = p.acting.as_deref().unwrap_or("not known; ask which persona this work is for");
+    let mut s = format!("personas: {personas}\nacting through: {acting}\n");
+    for (title, lines) in [("session bring-ins", &p.session), ("turn bring-ins", &p.turn)] {
         let _ = writeln!(s, "{title}:{}", if lines.is_empty() { " none" } else { "" });
-        for l in lines {
-            let mut who = l.persona.clone().unwrap_or_else(|| l.part.clone());
-            match &l.borrowed_from {
-                Some(from) => who += &format!(", borrowed from {from}"),
-                None => who += ", own",
-            }
-            let _ = write!(
-                s,
-                "  {}: {} [{who}]",
-                l.name,
-                l.job.as_deref().unwrap_or("no job given")
-            );
-            if !l.state.is_empty() {
-                let _ = write!(s, "; state: {}", l.state.join(", "));
-            }
-            if !l.locations.is_empty() {
-                let at: Vec<String> = l
-                    .locations
-                    .iter()
-                    .map(|(k, v)| format!("{k} {v}"))
-                    .collect();
-                let _ = write!(s, "; locations: {}", at.join(", "));
-            }
-            if l.memory {
-                s.push_str("; saves: free, judged at reflection");
-            }
-            s.push('\n');
-        }
+        lines.iter().for_each(|l| s.push_str(&bring_in(l)));
     }
-    let ready = p
-        .environment
-        .iter()
-        .filter(|r| r.readiness == Readiness::Ready)
-        .count();
-    let _ = writeln!(
-        s,
-        "environment: {ready} of {} bring-ins ready",
-        p.environment.len()
-    );
-    if slice == Slice::SubSession {
-        return s;
+    let ready = p.environment.iter().filter(|r| r.readiness == Readiness::Ready).count();
+    let _ = writeln!(s, "environment: {ready} of {} bring-ins ready", p.environment.len());
+    if slice == Slice::Whole {
+        s.push_str(&detail(p));
     }
+    s
+}
+
+fn persona(x: &Persona) -> String {
+    match &x.persona {
+        Some(name) => format!("{name} ({})", x.part),
+        None if !x.declared => format!("no persona ({}, nothing declared)", x.part),
+        None => format!("no persona ({})", x.part),
+    }
+}
+
+fn bring_in(l: &Line) -> String {
+    let who = l.persona.as_deref().unwrap_or(&l.part);
+    let tenure =
+        l.borrowed_from.as_ref().map_or("own".into(), |from| format!("borrowed from {from}"));
+    let mut s =
+        format!("  {}: {} [{who}, {tenure}]", l.name, l.job.as_deref().unwrap_or("no job given"));
+    if !l.state.is_empty() {
+        let _ = write!(s, "; state: {}", l.state.join(", "));
+    }
+    if !l.locations.is_empty() {
+        let at: Vec<String> = l.locations.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        let _ = write!(s, "; locations: {}", at.join(", "));
+    }
+    if l.memory {
+        s.push_str("; saves: free, judged at reflection");
+    }
+    s + "\n"
+}
+
+/// What waits for the person, which a sub-session is not given.
+fn detail(p: &Picture) -> String {
+    let mut s = String::new();
     let undeclared: Vec<&str> = p
         .environment
         .iter()
@@ -246,34 +200,15 @@ pub fn render(p: &Picture, slice: Slice) -> String {
     }
     for r in &p.environment {
         if let Some(why) = r.readiness.why() {
-            let _ = writeln!(
-                s,
-                "  {} {} ({}): {why}",
-                r.readiness.label(),
-                r.name,
-                r.part
-            );
+            let _ = writeln!(s, "  {} {} ({}): {why}", r.readiness.label(), r.name, r.part);
         }
     }
-    for n in &p.not_understood {
-        let _ = writeln!(s, "  not understood: {n}");
-    }
-    for d in &p.disabled {
-        let _ = writeln!(s, "  {d}");
-    }
+    p.not_understood.iter().for_each(|n| _ = writeln!(s, "  not understood: {n}"));
+    p.disabled.iter().for_each(|d| _ = writeln!(s, "  {d}"));
     if !p.clashes.is_empty() {
-        let _ = writeln!(
-            s,
-            "  clashes: {} ({})",
-            p.clashes.len(),
-            p.clashes.join(", ")
-        );
+        let _ = writeln!(s, "  clashes: {} ({})", p.clashes.len(), p.clashes.join(", "));
     }
-    let _ = writeln!(
-        s,
-        "pending: {} decisions ({})",
-        p.pending.count, p.pending.at
-    );
+    let _ = writeln!(s, "pending: {} decisions ({})", p.pending.count, p.pending.at);
     if p.waiting > 0 {
         let _ = writeln!(
             s,
@@ -319,11 +254,7 @@ mod tests {
         let reset = call(Some("s"), Carrier::Append, true);
         assert_eq!(genome(&c, &reset).unwrap().len(), 1, "a reset re-sends");
         let sub = call(Some("s.sub-1"), Carrier::Append, false);
-        assert_eq!(
-            genome(&c, &sub).unwrap().len(),
-            1,
-            "a sub-session has its own record"
-        );
+        assert_eq!(genome(&c, &sub).unwrap().len(), 1, "a sub-session has its own record");
     }
     #[test]
     fn on_demand_always_answers_and_counts_as_sent() {
@@ -333,9 +264,7 @@ mod tests {
         let asked = call(Some("s"), Carrier::OnDemand, false);
         assert_eq!(genome(&c, &asked).unwrap().len(), 1);
         assert_eq!(genome(&c, &asked).unwrap().len(), 1);
-        assert!(genome(&c, &call(Some("s"), Carrier::Append, false))
-            .unwrap()
-            .is_empty());
+        assert!(genome(&c, &call(Some("s"), Carrier::Append, false)).unwrap().is_empty());
     }
     #[test]
     fn transient_and_sessionless_calls_always_get_everything_and_record_nothing() {
@@ -343,25 +272,10 @@ mod tests {
         let c = ctx(dir.path());
         part(dir.path(), "a", "personal");
         for _ in 0..2 {
-            assert_eq!(
-                genome(&c, &call(Some("s"), Carrier::Transient, false))
-                    .unwrap()
-                    .len(),
-                1
-            );
-            assert_eq!(
-                genome(&c, &call(None, Carrier::Append, false))
-                    .unwrap()
-                    .len(),
-                1
-            );
+            assert_eq!(genome(&c, &call(Some("s"), Carrier::Transient, false)).unwrap().len(), 1);
+            assert_eq!(genome(&c, &call(None, Carrier::Append, false)).unwrap().len(), 1);
         }
-        assert_eq!(
-            genome(&c, &call(Some("s"), Carrier::Append, false))
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(genome(&c, &call(Some("s"), Carrier::Append, false)).unwrap().len(), 1);
     }
     #[test]
     fn the_genome_names_a_bring_ins_bound_files_but_no_secret_command_or_relative_value() {
@@ -445,18 +359,12 @@ mod tests {
                 json!({"store": "/s/t"}),
             ),
         );
-        let text = render(
-            &picture(&ctx(dir.path()), &Here::default()).unwrap(),
-            Slice::Whole,
-        );
+        let text = render(&picture(&ctx(dir.path()), &Here::default()).unwrap(), Slice::Whole);
         assert!(
             text.contains("  pm: the persona's memory [personal, own]; state: /s/p; saves: free, judged at reflection\n"),
             "{text}"
         );
-        assert!(
-            text.contains("  mem: a tool [personal, own]; locations: store /s/t\n"),
-            "{text}"
-        );
+        assert!(text.contains("  mem: a tool [personal, own]; locations: store /s/t\n"), "{text}");
     }
     #[test]
     fn a_sub_session_slice_keeps_who_and_what_and_drops_what_waits_for_the_person() {
@@ -469,12 +377,7 @@ mod tests {
         let p = picture(&ctx(dir.path()), &Here::default()).unwrap();
         let whole = render(&p, Slice::Whole);
         let sub = render(&p, Slice::SubSession);
-        for kept in [
-            "personas: ",
-            "acting through: ",
-            "turn bring-ins:",
-            "environment: 2 of 5",
-        ] {
+        for kept in ["personas: ", "acting through: ", "turn bring-ins:", "environment: 2 of 5"] {
             assert!(sub.contains(kept), "{kept:?} in:\n{sub}");
         }
         for dropped in ["undeclared:", "clashes:", "pending:"] {
@@ -488,16 +391,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let f = part(dir.path(), "a", "personal");
         f.plugin_bring_in("a", "kit", turn("kit"));
-        let quiet = render(
-            &picture(&ctx(dir.path()), &Here::default()).unwrap(),
-            Slice::Whole,
-        );
+        let quiet = render(&picture(&ctx(dir.path()), &Here::default()).unwrap(), Slice::Whole);
         assert!(!quiet.contains("clashes"), "{quiet}");
         f.plugin_bring_in("b", "kit", turn("kit"));
-        let text = render(
-            &picture(&ctx(dir.path()), &Here::default()).unwrap(),
-            Slice::Whole,
-        );
+        let text = render(&picture(&ctx(dir.path()), &Here::default()).unwrap(), Slice::Whole);
         assert!(text.contains("  clashes: 1 (kit)\n"), "{text}");
     }
 
@@ -507,12 +404,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let skill = |name: &str, contract: &str| {
             let d = dir.path().join(name);
-            fs::create_dir_all(&d).unwrap();
+            std::fs::create_dir_all(&d).unwrap();
             let meta = match contract {
                 "" => String::new(),
                 c => format!("metadata:\n  ghost-in-shell.contract: \"{c}\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: j\n  ghost-in-shell.repository: https://example.org/me/next\n"),
             };
-            fs::write(
+            std::fs::write(
                 d.join("SKILL.md"),
                 format!("---\nname: {name}\ndescription: about {name}\n{meta}---\n"),
             )
@@ -567,10 +464,7 @@ mod tests {
         part(dir.path(), "a", "personal");
         part(dir.path(), "b", "personal");
         assert_eq!(
-            picture(&ctx(dir.path()), &Here::default())
-                .unwrap()
-                .acting
-                .as_deref(),
+            picture(&ctx(dir.path()), &Here::default()).unwrap().acting.as_deref(),
             Some("personal")
         );
     }
@@ -580,22 +474,23 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let c = ctx(dir.path());
         for carrier in [Carrier::Append, Carrier::Transient, Carrier::OnDemand] {
-            assert!(
-                genome(&c, &call(Some("../x"), carrier, false)).is_err(),
-                "{carrier:?}"
-            );
+            assert!(genome(&c, &call(Some("../x"), carrier, false)).is_err(), "{carrier:?}");
         }
     }
 
     #[test]
-    fn one_persona_is_the_acting_one_and_pending_counts_its_dir() {
+    fn one_persona_is_the_acting_one_and_pending_counts_every_batchs_items() {
         let dir = TempDir::new().unwrap();
         part(dir.path(), "a", "personal");
         let pending = dir.path().join("state/pending");
-        fs::create_dir_all(&pending).unwrap();
-        for f in ["1.json", "2.json", ".tmp.json", "note.txt"] {
-            fs::write(pending.join(f), "{}").unwrap();
+        std::fs::create_dir_all(&pending).unwrap();
+        let item = serde_json::json!({"n": 1, "finding": {"kind": "nature", "change": "c"}, "target": null,
+            "persona": null, "action": {"is": "unplaced"}});
+        for (s, n) in [("s1", 1), ("s2", 1)] {
+            let b = serde_json::json!({"session": s, "saves": [], "items": vec![item.clone(); n]});
+            std::fs::write(pending.join(format!("{s}.json")), b.to_string()).unwrap();
         }
+        std::fs::write(pending.join("note.txt"), "x").unwrap();
         let p = picture(&ctx(dir.path()), &Here::default()).unwrap();
         assert_eq!(p.acting.as_deref(), Some("personal"));
         assert_eq!(p.pending.count, 2);

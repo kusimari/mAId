@@ -37,11 +37,9 @@ fn path(config: &Config, session: &str) -> Result<PathBuf> {
 pub fn read(config: &Config, session: &str) -> Result<Option<Mark>> {
     let p = path(config, session)?;
     match fs::read_to_string(&p) {
-        Ok(t) => {
-            Ok(Some(serde_json::from_str(&t).with_context(|| {
-                format!("{} is not a mark", p.display())
-            })?))
-        }
+        Ok(t) => Ok(Some(
+            serde_json::from_str(&t).with_context(|| format!("{} is not a mark", p.display()))?,
+        )),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("cannot read {}", p.display())),
     }
@@ -136,11 +134,7 @@ pub fn sleep(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     }
     let item = Item {
         id: "sleep".into(),
-        text: format!(
-            "session {} marked for sleep ({})\n",
-            m.session,
-            m.reasons.join(", ")
-        ),
+        text: format!("session {} marked for sleep ({})\n", m.session, m.reasons.join(", ")),
         data: serde_json::to_value(&m)?,
     };
     deliver(ctx, call, vec![item])
@@ -152,10 +146,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn config(dir: &std::path::Path) -> Config {
-        Config {
-            state: dir.join("state"),
-            candidates: true,
-        }
+        Config { state: dir.join("state"), candidates: true }
     }
 
     fn located(session: &str) -> Located {

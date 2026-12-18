@@ -3,43 +3,13 @@
 //! and "The bring-in contract".
 
 use crate::binding;
-use crate::contract::{self, Slot, Standard};
-use crate::ghost::{BringIn, Declared};
+use crate::contract::{self, Declaration, Slot, Standard};
+use crate::ghost::{BringIn, Declared, Manifest, Source, Tenure};
 use crate::installed::{Installed, Kind, Origin, Registration, Unit};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-#[derive(Serialize, Clone, PartialEq, Eq, Debug)]
-pub struct Manifest {
-    pub standard: Standard,
-    pub path: PathBuf,
-}
-
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
-pub struct Source {
-    pub repository: String,
-    /// A plugin's content-hash `version`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rev: Option<String>,
-    /// `YYYY-MM-DD`, when the shell says.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub installed: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
-#[serde(rename_all = "lowercase", tag = "kind")]
-pub enum Tenure {
-    #[default]
-    Own,
-    Borrowed {
-        from: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        since: Option<String>,
-    },
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
@@ -97,10 +67,7 @@ impl Shipped {
                     ("server.json", Standard::Mcp),
                 ]
                 .into_iter()
-                .map(|(f, standard)| Manifest {
-                    standard,
-                    path: sub.join(f),
-                })
+                .map(|(f, standard)| Manifest { standard, path: sub.join(f) })
                 .find(|m| m.path.is_file());
                 if let Some(m) = manifest {
                     overlays.entry(name).or_insert((m, source.clone()));
@@ -147,16 +114,12 @@ fn standard_of(kind: Kind) -> Standard {
 /// when it declares or is overlaid. A plugin that declares nothing and ships
 /// nothing is one borrowed unit.
 fn bring_ins_of(u: &Unit, shipped: &Shipped) -> Vec<Found> {
-    let own = |standard: Standard, m: &Path| Manifest {
-        standard,
-        path: m.to_path_buf(),
-    };
+    let own = |standard: Standard, m: &Path| Manifest { standard, path: m.to_path_buf() };
     if u.kind != Kind::Plugin {
         let manifest = match (u.kind, &u.manifest) {
-            (Kind::Mcp, _) => shipped
-                .servers
-                .get(&u.name)
-                .map(|(p, s)| (own(Standard::Mcp, p), s.clone())),
+            (Kind::Mcp, _) => {
+                shipped.servers.get(&u.name).map(|(p, s)| (own(Standard::Mcp, p), s.clone()))
+            }
             (_, Some(m)) => Some((own(standard_of(u.kind), m), None)),
             (_, None) => None,
         };
@@ -168,21 +131,12 @@ fn bring_ins_of(u: &Unit, shipped: &Shipped) -> Vec<Found> {
         .iter()
         .filter_map(|s| {
             let m = own(Standard::Skill, s.manifest.as_ref()?);
-            let found = one(
-                s,
-                &s.name,
-                Some((m, source.clone())),
-                u.from.as_ref(),
-                shipped,
-            );
+            let found = one(s, &s.name, Some((m, source.clone())), u.from.as_ref(), shipped);
             found.claims.then_some(found)
         })
         .collect();
     let name = u.name.split('@').next().unwrap_or(&u.name);
-    let manifest = u
-        .manifest
-        .as_deref()
-        .map(|m| (own(Standard::Plugin, m), None));
+    let manifest = u.manifest.as_deref().map(|m| (own(Standard::Plugin, m), None));
     let me = one(u, name, manifest, None, shipped);
     let ships = u.dir.as_deref().is_some_and(|d| {
         !subdirs(&d.join("servers")).is_empty() || !subdirs(&d.join("overlays")).is_empty()
@@ -200,21 +154,13 @@ fn one(
     u: &Unit,
     name: &str,
     manifest: Option<(Manifest, Option<Source>)>,
-    origin_of_plugin: Option<&Origin>,
+    plugin_origin: Option<&Origin>,
     shipped: &Shipped,
 ) -> Found {
-    let origin = u.from.as_ref().or(origin_of_plugin);
+    let origin = u.from.as_ref().or(plugin_origin);
     let (manifest, inherit) = manifest.unzip();
     let inherit = inherit.flatten();
-    let slot = manifest
-        .as_ref()
-        .map(|m| contract::read(m.standard, &m.path));
-    let found = |bring_in, claims| Found {
-        bring_in,
-        claims,
-        registration: u.registration.clone(),
-    };
-    let borrowed = |part: String, unit: Option<Manifest>, declared: Declared| BringIn {
+    let lent = |part: String, unit: Option<Manifest>, declared: Declared| BringIn {
         part,
         persona: None,
         name: name.into(),
@@ -228,59 +174,52 @@ fn one(
         declared,
     };
     let part_of = |s: Option<&Source>| s.map_or(LOCAL.into(), |s| part_name(&s.repository));
-    match slot {
-        Some(Ok(Slot::Declared(d))) => {
-            let since = origin.and_then(|o| o.since.clone());
-            let source = match (&d.repository, inherit) {
-                (Some(r), _) => Some(Source {
-                    repository: r.clone(),
-                    rev: None,
-                    installed: since,
-                }),
-                (None, Some(s)) => Some(Source {
-                    installed: s.installed.or(since),
-                    ..s
-                }),
-                (None, None) => None,
-            };
-            let bring_in = BringIn {
-                part: part_of(source.as_ref()),
-                persona: None,
-                name: d.name.clone().unwrap_or_else(|| name.into()),
-                unit: manifest,
-                source,
-                tenure: Tenure::Own,
-                values: BTreeMap::new(),
-                declared: Declared::Declared(d),
-            };
-            found(bring_in, true)
+    let slot = manifest.as_ref().map(|m| contract::read(m.standard, &m.path));
+    let (bring_in, claims) = match slot {
+        Some(Ok(Slot::Declared(d))) => (own(name, manifest, *d, inherit, origin), true),
+        // A unit that tried to declare is kept with its manifest, so the
+        // ghost says why; one that did not is the shell's.
+        Some(Err(why)) if names_the_contract(manifest.as_ref()) => {
+            (lent(part_of(inherit.as_ref()), manifest, Declared::Unreadable { why }), true)
         }
-        // Unreadable: a unit that tried to declare is kept with its
-        // manifest, so the ghost says why; one that did not is the shell's.
-        Some(Err(why)) if names_the_contract(manifest.as_ref()) => found(
-            borrowed(
-                part_of(inherit.as_ref()),
-                manifest,
-                Declared::Unreadable { why },
-            ),
-            true,
-        ),
-        slot => {
-            let bring_in = match shipped.overlays.get(name) {
-                Some((overlay, source)) => borrowed(
-                    part_of(source.as_ref()),
-                    Some(overlay.clone()),
-                    contract::read(overlay.standard, &overlay.path).into(),
-                ),
-                None => borrowed(
-                    origin.map_or(LOCAL.into(), |o| o.marketplace.clone()),
-                    manifest,
-                    slot.unwrap_or(Ok(Slot::Undeclared { description: None }))
-                        .into(),
-                ),
-            };
-            found(bring_in, false)
-        }
+        slot => match shipped.overlays.get(name) {
+            Some((overlay, source)) => {
+                let declared = contract::read(overlay.standard, &overlay.path).into();
+                (lent(part_of(source.as_ref()), Some(overlay.clone()), declared), false)
+            }
+            None => {
+                let part = origin.map_or(LOCAL.into(), |o| o.marketplace.clone());
+                let declared = slot.unwrap_or(Ok(Slot::Undeclared { description: None })).into();
+                (lent(part, manifest, declared), false)
+            }
+        },
+    };
+    Found { bring_in, claims, registration: u.registration.clone() }
+}
+
+/// Its own repository, else the plugin's it ships in.
+fn own(
+    name: &str,
+    unit: Option<Manifest>,
+    d: Declaration,
+    inherit: Option<Source>,
+    origin: Option<&Origin>,
+) -> BringIn {
+    let since = origin.and_then(|o| o.since.clone());
+    let source = match (&d.repository, inherit) {
+        (Some(r), _) => Some(Source { repository: r.clone(), rev: None, installed: since }),
+        (None, Some(s)) => Some(Source { installed: s.installed.or(since), ..s }),
+        (None, None) => None,
+    };
+    BringIn {
+        part: source.as_ref().map_or(LOCAL.into(), |s| part_name(&s.repository)),
+        persona: None,
+        name: d.name.clone().unwrap_or_else(|| name.into()),
+        unit,
+        source,
+        tenure: Tenure::Own,
+        values: BTreeMap::new(),
+        declared: Declared::Declared(Box::new(d)),
     }
 }
 
@@ -300,10 +239,7 @@ pub fn disabled(units: &[Unit]) -> Vec<String> {
             let v: Value = serde_json::from_str(&text).ok()?;
             let repo = contract::repository(&v)
                 .or_else(|| v["extensions"][contract::NAMESPACE]["repository"].as_str())?;
-            Some(format!(
-                "{}'s plugin is disabled; its skills are off",
-                part_name(repo)
-            ))
+            Some(format!("{}'s plugin is disabled; its skills are off", part_name(repo)))
         })
         .collect()
 }
@@ -314,18 +250,10 @@ pub fn part_name(repository: &str) -> String {
     last.strip_suffix(".git").unwrap_or(last).to_string()
 }
 
-/// Shown in place of a secret held as a value.
-pub const HIDDEN: &str = "(secret, not shown)";
-
 /// A part's persona is the one its memory declares.
 fn group(found: impl Iterator<Item = Found>, installed: &dyn Installed) -> Vec<Part> {
     let mut parts: BTreeMap<String, Part> = BTreeMap::new();
-    for Found {
-        mut bring_in,
-        claims,
-        registration,
-    } in found
-    {
+    for Found { mut bring_in, claims, registration } in found {
         let part = parts.entry(bring_in.part.clone()).or_insert_with(|| Part {
             part: bring_in.part.clone(),
             persona: None,
@@ -339,7 +267,7 @@ fn group(found: impl Iterator<Item = Found>, installed: &dyn Installed) -> Vec<P
                 part.persona = d.persona.clone();
             }
             bring_in.values = binding::values(d, registration.as_ref(), installed);
-            hide_secrets(&mut bring_in);
+            binding::hide_secrets(&mut bring_in);
         }
         if !part.bring_ins.iter().any(|b| b.name == bring_in.name) {
             part.bring_ins.push(bring_in);
@@ -357,26 +285,6 @@ fn group(found: impl Iterator<Item = Found>, installed: &dyn Installed) -> Vec<P
         .collect();
     parts.sort_by_key(|p| !p.declared);
     parts
-}
-
-/// A secret's value only names where it lives (`env:<NAME>`). A secret held
-/// as written makes the bring-in unreadable, and the value is never kept.
-fn hide_secrets(b: &mut BringIn) {
-    let Declared::Declared(d) = &b.declared else {
-        return;
-    };
-    let mut literal = None;
-    for (key, _) in d.config.iter().filter(|(_, k)| k.secret) {
-        if let Some(v) = b.values.get_mut(key).filter(|v| !v.starts_with("env:")) {
-            *v = HIDDEN.into();
-            literal.get_or_insert_with(|| key.clone());
-        }
-    }
-    if let Some(key) = literal {
-        b.declared = Declared::Unreadable {
-            why: format!("config {key} is secret, so its value must be env:<NAME>"),
-        };
-    }
 }
 
 #[cfg(test)]
@@ -476,17 +384,11 @@ mod tests {
     fn a_plugins_declared_skills_and_its_shipped_server_make_its_repos_part_with_the_memorys_persona(
     ) {
         let dir = TempDir::new().unwrap();
-        let units = vec![
-            plugin(dir.path(), "https://example.org/me/kit.git"),
-            memory(),
-        ];
+        let units = vec![plugin(dir.path(), "https://example.org/me/kit.git"), memory()];
         let parts = of_units(units.clone());
         assert_eq!(parts.len(), 1);
         let p = &parts[0];
-        assert_eq!(
-            (p.part.as_str(), p.persona.as_deref()),
-            ("kit", Some("personal"))
-        );
+        assert_eq!((p.part.as_str(), p.persona.as_deref()), ("kit", Some("personal")));
         assert_eq!(
             names(p),
             ["mem", "notes"],
@@ -494,10 +396,7 @@ mod tests {
         );
         let notes = get(p, "notes");
         assert_eq!(notes.tenure, Tenure::Own);
-        assert_eq!(
-            notes.source.as_ref().unwrap().repository,
-            "https://example.org/me/kit.git"
-        );
+        assert_eq!(notes.source.as_ref().unwrap().repository, "https://example.org/me/kit.git");
         let mem = get(p, "mem");
         assert_eq!(mem.persona.as_deref(), Some("personal"));
         assert_eq!(mem.values["store"], "/s");
@@ -512,10 +411,7 @@ mod tests {
         let docs = get(&parts[0], "docs");
         assert_eq!(
             docs.tenure,
-            Tenure::Borrowed {
-                from: "vendor".into(),
-                since: Some("2026-10-31".into())
-            }
+            Tenure::Borrowed { from: "vendor".into(), since: Some("2026-10-31".into()) }
         );
         assert_eq!(
             docs.unit.as_ref().unwrap().path,
@@ -538,22 +434,11 @@ mod tests {
         let mut loose = Unit::new(Kind::Skill, "loose");
         loose.manifest = Some(skill(dir.path(), "loose", ""));
         let parts = of_units(vec![hand, loose]);
-        let got: Vec<(&str, Vec<&str>, bool)> = parts
-            .iter()
-            .map(|p| (p.part.as_str(), names(p), p.declared))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("garden", vec!["garden"], true),
-                ("local", vec!["loose"], false)
-            ]
-        );
+        let got: Vec<(&str, Vec<&str>, bool)> =
+            parts.iter().map(|p| (p.part.as_str(), names(p), p.declared)).collect();
+        assert_eq!(got, [("garden", vec!["garden"], true), ("local", vec!["loose"], false)]);
         assert_eq!(get(&parts[0], "garden").tenure, Tenure::Own);
-        assert!(matches!(
-            get(&parts[1], "loose").tenure,
-            Tenure::Borrowed { .. }
-        ));
+        assert!(matches!(get(&parts[1], "loose").tenure, Tenure::Borrowed { .. }));
     }
 
     #[test]
@@ -565,11 +450,7 @@ mod tests {
             "aaa",
             &format!("{TURN}  ghost-in-shell.persona: someone\n  ghost-in-shell.repository: https://example.org/me/kit\n"),
         ));
-        let units = vec![
-            early,
-            plugin(dir.path(), "https://example.org/me/kit"),
-            memory(),
-        ];
+        let units = vec![early, plugin(dir.path(), "https://example.org/me/kit"), memory()];
         let parts = of_units(units.clone());
         assert_eq!(parts[0].persona.as_deref(), Some("personal"));
         let mut next = Unit::new(Kind::Skill, "next");
@@ -579,10 +460,7 @@ mod tests {
             "  ghost-in-shell.contract: \"2\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: j\n",
         ));
         let parts = of_units(vec![next]);
-        assert!(
-            parts[0].declared,
-            "a part whose only declaration is unreadable is still reported"
-        );
+        assert!(parts[0].declared, "a part whose only declaration is unreadable is still reported");
     }
 
     #[test]
@@ -615,10 +493,7 @@ mod tests {
     #[test]
     fn a_plugin_with_nothing_declared_is_one_borrowed_unit() {
         let parts = of_units(vec![vendor()]);
-        assert_eq!(
-            (parts[0].part.as_str(), names(&parts[0])),
-            ("vendor", vec!["docs"])
-        );
+        assert_eq!((parts[0].part.as_str(), names(&parts[0])), ("vendor", vec!["docs"]));
         assert!(!parts[0].declared);
     }
 
@@ -639,10 +514,7 @@ mod tests {
         let mut p = plugin(dir.path(), "https://example.org/me/mAId");
         p.enabled = false;
         let units = vec![p.clone()];
-        assert_eq!(
-            disabled(&units),
-            ["mAId's plugin is disabled; its skills are off"]
-        );
+        assert_eq!(disabled(&units), ["mAId's plugin is disabled; its skills are off"]);
         assert!(of_units(units.clone()).is_empty());
         p.enabled = true;
         assert!(disabled(&[p]).is_empty());

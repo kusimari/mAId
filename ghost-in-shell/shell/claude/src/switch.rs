@@ -18,19 +18,14 @@ pub fn switch(cli: &Cli, on: bool, scope: &str, here: &Path) -> Result<()> {
     }
     let verb = if on { "enable" } else { "disable" };
     // Claude Code takes a project's scopes from where it runs: the root.
-    cli.run_in(
-        Some(&project_root(here)),
-        &["plugin", verb, PLUGIN_ID, "--scope", scope],
-    )?;
+    cli.run_in(Some(&project_root(here)), &["plugin", verb, PLUGIN_ID, "--scope", scope])?;
     println!("ghost    {verb}d at {scope}");
     Ok(())
 }
 
 /// Both on/off and `state` work at the repo root, so they agree from a subdir.
 pub fn project_root(here: &Path) -> PathBuf {
-    Here::at(Some(here))
-        .root
-        .unwrap_or_else(|| here.to_path_buf())
+    Here::at(Some(here)).root.unwrap_or_else(|| here.to_path_buf())
 }
 
 /// The deciding scope is the most specific settings file that names the

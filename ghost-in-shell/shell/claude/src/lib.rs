@@ -2,11 +2,13 @@
 //! shell. See the initiative spec `harness-core`, "System design" and
 //! "On Claude Code".
 
+pub mod dry_run;
 pub mod hook;
 pub mod install;
 pub mod installed;
 pub mod mcp;
 pub mod package;
+pub mod packer;
 pub mod plugins;
 pub mod reuse;
 pub mod rollback;
@@ -29,10 +31,7 @@ pub(crate) mod fixtures {
     /// A copy of the fixture projects dir at `<dir>/claude`.
     pub fn claude_projects(dir: &Path) -> PathBuf {
         let to = dir.join("claude");
-        copy(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/claude"),
-            &to,
-        );
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/claude"), &to);
         to
     }
 

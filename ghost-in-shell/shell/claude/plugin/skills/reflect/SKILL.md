@@ -1,7 +1,7 @@
 ---
 name: reflect
 description: 'Reflect on a session so the next one is better: "reflect", "close this session", "reflect on this session", "what did we learn", "reflect on the waiting sessions". Opens with `[reflect] applies`.'
-version: 1.1.0
+version: 1.2.0
 tags: [reflection, learning, memory, harness]
 metadata:
   ghost-in-shell.contract: "1"
@@ -47,52 +47,43 @@ These outrank every step below.
 
 ## Steps
 
-The core is `@ghost-claude@`. Run each step as one shell command, then go
-on.
+The core answers through its own tools, on the `ghost-in-shell` server
+this plugin ships. Each step is one call of one tool, with `session` this
+session's id (see "How, per agent") unless a step names another. Run no
+shell command for any of them.
 
-1. **Mark the session for sleep.** Reason `close` when the person closes
-   the session, `reflect` when they ask mid-way:
-   `@ghost-claude@ sleep --session <session> --input '{"reason": "close", "cwd": "<working dir>"}'`
-2. **Get the reflector's brief:** `@ghost-claude@ adaptation --session <session>`.
+1. **Mark the session for sleep:** `sleep`, with `reason` `close` when the
+   person closes the session, `reflect` when they ask mid-way.
+2. **Get the reflector's brief:** `adaptation_brief`.
 3. **Dispatch the reflector** with the brief as its whole prompt, and
    nothing from this conversation. It answers one JSON object.
-4. **Check its findings:** send that JSON unchanged on stdin, in a
-   quoted heredoc whose end word you make up fresh (`END_` and eight
-   random letters) and check is not a line of the JSON:
-
-   ```
-   @ghost-claude@ adaptation --session <session> --input - <<'END_<random>'
-   <the reflector's JSON, exactly as it answered>
-   END_<random>
-   ```
-
-   The core prints the decision batch.
+4. **Check its findings:** `adaptation_findings`, with that object's
+   `findings` and `corrections` passed exactly as it answered them. The
+   core answers with the decision batch.
 5. **Show the batch** and wait for the person.
-6. **Apply their answer.** Turn it into one of these and run
-   `@ghost-claude@ adaptation --session <session> --input '<json>'`:
-   - "ok": `{"decide": "ok"}`
-   - "none", "no": `{"decide": "none"}`
-   - "skip", "leave it out": `{"decide": "skip"}` (nothing is applied, and
-     the session stops waiting)
-   - per item, "1 and 3 yes, 2 no": `{"decide": {"1": "yes", "2": "no", "3": "yes"}}`
-   - a persona for an item, "4 is work": `{"decide": {"4": {"persona": "work"}}}`
-   - delete a memory the session saved, "remove 2": `{"remove": [2]}`,
-     beside "ok", "none" or per item when the person says both ("ok, remove 2": `{"decide": "ok", "remove": [2]}`)
+6. **Apply their answer** with `adaptation_decide`:
+   - "ok": `decide` `"ok"`
+   - "none", "no": `decide` `"none"`
+   - "skip", "leave it out": `decide` `"skip"` (nothing is applied, and the
+     session stops waiting)
+   - per item, "1 and 3 yes, 2 no": `decide` `{"1": "yes", "2": "no", "3": "yes"}`
+   - a persona for an item, "4 is work": `decide` `{"4": {"persona": "work"}}`
+   - delete a memory the session saved, "remove 2": `remove` `[2]`, beside
+     `decide` when the person says both ("ok, remove 2")
 
    Show what the core says it applied, and say how many items are left
    if any.
 
-**Waiting sessions.** For "reflect on the waiting sessions", run
-`@ghost-claude@ experience` to list sessions marked for sleep. Take them one
-at a time, the person's choice first, with steps 2 to 6 and that
-session's id. To leave waiting sessions out without reflecting on them,
-`@ghost-claude@ adaptation --input '{"dismiss": "all"}'`, or a list of
-session ids in place of `"all"`.
+**Waiting sessions.** For "reflect on the waiting sessions", call
+`waiting` to list sessions marked for sleep. Take them one at a time, the
+person's choice first, with steps 2 to 6, passing that session's id as
+`session`. To leave waiting sessions out without reflecting on them,
+`adaptation_decide` with `dismiss` `"all"`, or a list of session ids.
 
 ### How, per agent
 
-- **Claude Code:** the session is `${CLAUDE_SESSION_ID}`. The reflector is
-  the `ghost:reflector` agent: dispatch it with the Agent tool, the brief
-  as its prompt.
+- **Claude Code:** the tools are `mcp__plugin_ghost_ghost-in-shell__<name>`,
+  and the session is `${CLAUDE_SESSION_ID}`. The reflector is the `ghost:reflector`
+  agent: dispatch it with the Agent tool, the brief as its prompt.
 - **Any other agent:** the core has no session source for it yet. Say
   that reflection is not available on this agent yet, and stop.

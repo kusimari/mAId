@@ -78,6 +78,11 @@ pub fn claude_projects(dir: &Path) -> PathBuf {
     to
 }
 
+/// A copy of the fixture projects dir at `to`.
+pub fn copy_projects(to: &Path) {
+    copy(&fixture_projects(), to);
+}
+
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap().flatten() {

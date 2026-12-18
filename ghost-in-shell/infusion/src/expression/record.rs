@@ -30,11 +30,7 @@ pub fn find(pointers: &[String], here: &Here) -> Result<Option<Record>, String> 
         let Some(rel) = choose(&files, here.branch.as_deref()) else {
             continue;
         };
-        let file = here
-            .root
-            .as_ref()
-            .expect("a glob matched under a root")
-            .join(rel);
+        let file = here.root.as_ref().expect("a glob matched under a root").join(rel);
         let section = contract::section(&file, anchor)?;
         let lines: Vec<&str> = section.lines().take(LINES).collect();
         let field =
@@ -57,11 +53,9 @@ fn choose<'a>(files: &'a [PathBuf], branch: Option<&str>) -> Option<&'a PathBuf>
         return Some(one);
     }
     let parts: Vec<&str> = branch?.split('/').collect();
-    let mut hits = files.iter().filter(|f| {
-        f.file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| parts.contains(&s))
-    });
+    let mut hits = files
+        .iter()
+        .filter(|f| f.file_stem().and_then(|s| s.to_str()).is_some_and(|s| parts.contains(&s)));
     match (hits.next(), hits.next()) {
         (Some(f), None) => Some(f),
         _ => None,
@@ -90,11 +84,7 @@ mod tests {
     fn repo(branch: &str, files: &[&str]) -> TempDir {
         let dir = TempDir::new().unwrap();
         fs::create_dir_all(dir.path().join(".git")).unwrap();
-        fs::write(
-            dir.path().join(".git/HEAD"),
-            format!("ref: refs/heads/{branch}\n"),
-        )
-        .unwrap();
+        fs::write(dir.path().join(".git/HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
         for f in files {
             let p = dir.path().join(f);
             fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -112,10 +102,7 @@ mod tests {
         let dir = repo("main", &["docs/specs/feature/hooks.md"]);
         let here = Here::at(Some(dir.path()));
         let r = find(
-            &pointers(&[
-                "specs/feature/*.md#handoff",
-                "docs/specs/feature/*.md#handoff",
-            ]),
+            &pointers(&["specs/feature/*.md#handoff", "docs/specs/feature/*.md#handoff"]),
             &here,
         )
         .unwrap()
@@ -146,11 +133,8 @@ mod tests {
         }
         assert_eq!(find(&pointers(&["none/*.md#x"]), &here).unwrap(), None);
         assert_eq!(
-            find(
-                &pointers(&["a.md#handoff"]),
-                &Here::at(Some(Path::new("/nonexistent-x")))
-            )
-            .unwrap(),
+            find(&pointers(&["a.md#handoff"]), &Here::at(Some(Path::new("/nonexistent-x"))))
+                .unwrap(),
             None
         );
     }

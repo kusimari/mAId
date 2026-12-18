@@ -102,9 +102,6 @@ impl Unit {
 /// For a shell already read and for tests.
 impl Installed for Vec<Unit> {
     fn read(&self, _: Option<&Path>) -> anyhow::Result<Listing> {
-        Ok(Listing {
-            units: self.clone(),
-            not_understood: vec![],
-        })
+        Ok(Listing { units: self.clone(), not_understood: vec![] })
     }
 }

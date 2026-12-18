@@ -27,22 +27,12 @@ fn shipped_skills_declare_the_contract() {
         .flat_map(|root| std::fs::read_dir(root.join("skills")).unwrap())
         .map(|e| e.unwrap().path())
         .collect();
-    let mut names: Vec<_> = dirs
-        .iter()
-        .map(|d| d.file_name().unwrap().to_string_lossy().into_owned())
-        .collect();
+    let mut names: Vec<_> =
+        dirs.iter().map(|d| d.file_name().unwrap().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(
         names,
-        [
-            "browser",
-            "kdevkit",
-            "kreviewkit",
-            "kyodakit",
-            "notes",
-            "reflect",
-            "writing-style"
-        ]
+        ["browser", "kdevkit", "kreviewkit", "kyodakit", "notes", "reflect", "writing-style"]
     );
     for name in &names {
         let dir = dirs.iter().find(|d| d.ends_with(name)).unwrap();
@@ -65,17 +55,8 @@ fn shipped_skills_declare_the_contract() {
                 .filter(|l| !l.trim_start().starts_with("ghost-in-shell.bind."))
                 .collect::<Vec<_>>()
                 .join("\n");
-            for default in [
-                "XDG_CONFIG_HOME",
-                "~/.config",
-                "$HOME/.config",
-                "${HOME}/.config",
-            ] {
-                assert!(
-                    !text.contains(default),
-                    "{} names {default}",
-                    file.display()
-                );
+            for default in ["XDG_CONFIG_HOME", "~/.config", "$HOME/.config", "${HOME}/.config"] {
+                assert!(!text.contains(default), "{} names {default}", file.display());
             }
         }
         let lines = rules(&unit, d.rules.as_deref().expect(name)).unwrap();
@@ -119,11 +100,8 @@ fn shipped_servers_and_overlays_declare_the_contract() {
     assert_eq!(server.scope, Scope::Turn);
     let memory = declared(Standard::Mcp, "servers/personal-memory/server.json");
     assert_eq!(memory.persona.as_deref(), Some("personal"));
-    let binds: Vec<(&str, Option<&str>)> = memory
-        .config
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.bind.as_deref()))
-        .collect();
+    let binds: Vec<(&str, Option<&str>)> =
+        memory.config.iter().map(|(k, v)| (k.as_str(), v.bind.as_deref())).collect();
     assert_eq!(
         binds,
         [
@@ -136,10 +114,7 @@ fn shipped_servers_and_overlays_declare_the_contract() {
         for plugin in vendor.plugins {
             let d = declared(Standard::Plugin, &format!("overlays/{plugin}/plugin.json"));
             assert_eq!(d.scope, Scope::Turn);
-            assert_eq!(
-                d.requires, vendor.needs,
-                "{plugin}: requires drifted from needs"
-            );
+            assert_eq!(d.requires, vendor.needs, "{plugin}: requires drifted from needs");
         }
     }
 }
@@ -149,7 +124,7 @@ fn shipped_servers_and_overlays_declare_the_contract() {
 /// Adaptation). The reflect skill names the core the flake fills in, and
 /// the reflector it dispatches.
 #[test]
-fn the_reflector_reads_only_and_the_reflect_skill_names_it_and_the_core() {
+fn the_reflector_reads_only_and_the_reflect_skill_names_it_and_the_cores_tools() {
     #[derive(serde::Deserialize)]
     struct Agent {
         name: String,
@@ -169,8 +144,18 @@ fn the_reflector_reads_only_and_the_reflect_skill_names_it_and_the_core() {
     assert_eq!(tools, ["Read", "Grep", "Glob"]);
     let skill = std::fs::read_to_string(plugin.join("skills/reflect/SKILL.md")).unwrap();
     assert!(skill.contains("`ghost:reflector`"));
-    assert!(skill.contains("@ghost-claude@ adaptation --session"));
-    assert!(skill.contains("${CLAUDE_SESSION_ID}"));
+    // The core's own tools, never a shell command a permission rule could stop.
+    for tool in [
+        "`sleep`",
+        "`adaptation_brief`",
+        "`adaptation_findings`",
+        "`adaptation_decide`",
+        "`waiting`",
+    ] {
+        assert!(skill.contains(tool), "the skill calls {tool}");
+    }
+    assert!(!skill.contains("@ghost-claude@"), "the skill runs no ghost-claude command");
+    assert!(skill.contains("${CLAUDE_SESSION_ID}"), "the skill names its session");
 }
 
 #[test]

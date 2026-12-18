@@ -2,12 +2,13 @@
 //! on every call and never stored. See the initiative spec `harness-core`,
 //! "What forms the ghost".
 
+use crate::contract::Standard;
 use crate::contract::{Declaration, Slot};
 use crate::installed::Installed;
-use crate::parts::{self, Manifest, Part, Source, Tenure};
-use serde::Serialize;
+use crate::parts::{self, Part};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Persona {
@@ -40,6 +41,35 @@ impl From<Result<Slot, String>> for Declared {
             Err(why) => Declared::Unreadable { why },
         }
     }
+}
+
+#[derive(Serialize, Clone, PartialEq, Eq, Debug)]
+pub struct Manifest {
+    pub standard: Standard,
+    pub path: PathBuf,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct Source {
+    pub repository: String,
+    /// A plugin's content-hash `version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
+    /// `YYYY-MM-DD`, when the shell says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase", tag = "kind")]
+pub enum Tenure {
+    #[default]
+    Own,
+    Borrowed {
+        from: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
+    },
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -75,6 +105,11 @@ impl BringIn {
             Declared::Undeclared { description } => description.as_deref(),
             Declared::Unreadable { .. } => None,
         }
+    }
+
+    /// `<part>/<name>`, unique in a ghost.
+    pub fn id(&self) -> String {
+        format!("{}/{}", self.part, self.name)
     }
 
     pub fn value(&self, key: &str) -> Option<&str> {
@@ -189,19 +224,9 @@ mod tests {
         f.server("job", "job-memory", memory("work"));
         f.borrowed("vendor", "triage", None);
         let g = Ghost::from(&f, None).unwrap();
-        let personas: Vec<_> = g
-            .personas
-            .iter()
-            .map(|p| (p.part.as_str(), p.persona.as_deref()))
-            .collect();
-        assert_eq!(
-            personas,
-            [
-                ("home", Some("personal")),
-                ("job", Some("work")),
-                ("vendor", None)
-            ]
-        );
+        let personas: Vec<_> =
+            g.personas.iter().map(|p| (p.part.as_str(), p.persona.as_deref())).collect();
+        assert_eq!(personas, [("home", Some("personal")), ("job", Some("work")), ("vendor", None)]);
         let notes = g.bring_ins.iter().find(|b| b.name == "notes").unwrap();
         assert_eq!(
             (notes.persona.as_deref(), notes.job()),
@@ -233,19 +258,14 @@ mod tests {
         let f = Fixture::new(dir.path());
         let decl = json!({"contract": 1, "scope": "session", "job": "j",
             "config": {"token": {"about": "t", "secret": true}}});
-        f.server(
-            "a",
-            "leaky",
-            bound(decl.clone(), json!({"token": "hunter2"})),
-        );
+        f.server("a", "leaky", bound(decl.clone(), json!({"token": "hunter2"})));
         f.server("a", "fine", bound(decl, json!({"token": "env:TOKEN"})));
         let g = Ghost::from(&f, None).unwrap();
         let get = |n: &str| g.bring_ins.iter().find(|b| b.name == n).unwrap();
         match &get("leaky").declared {
-            Declared::Unreadable { why } => assert!(
-                why.contains("env:<NAME>") && !why.contains("hunter2"),
-                "{why}"
-            ),
+            Declared::Unreadable { why } => {
+                assert!(why.contains("env:<NAME>") && !why.contains("hunter2"), "{why}")
+            }
             other => panic!("{other:?}"),
         }
         assert!(get("fine").declaration().is_some());

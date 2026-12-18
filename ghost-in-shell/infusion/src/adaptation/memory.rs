@@ -10,8 +10,6 @@ use rmcp::service::RunningService;
 use rmcp::transport::TokioChildProcess;
 use rmcp::{RoleClient, ServiceError, ServiceExt};
 use serde_json::{json, Value};
-use std::fs;
-use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -43,45 +41,64 @@ pub fn create(
         yaml(title),
         yaml(hook)
     );
-    let mut calls = vec![(
-        "memory_create".to_string(),
+    let mut calls = vec![call_of(
+        "memory_create",
         json!({"path": format!("{ROOT}/{slug}.md"), "file_text": text}),
     )];
     let Some(index) = index else {
         return Ok(calls);
     };
-    let path = format!(
-        "{ROOT}/{}",
-        index
-            .file_name()
-            .map_or("MEMORY.md".into(), |n| n.to_string_lossy())
-    );
     let line = format!("- [{title}]({slug}.md) - {hook}");
-    calls.push(match fs::read_to_string(index) {
-        Ok(t) => {
-            let at = match t.is_empty() {
-                true => 0,
-                false => t.trim_end_matches('\n').split('\n').count(),
-            };
-            (
-                "memory_insert".into(),
-                json!({"path": path, "insert_line": at, "insert_text": line}),
+    calls.push(match read_index(index)? {
+        Some(t) => {
+            let at = t.trim_end_matches('\n').split('\n').filter(|_| !t.is_empty()).count();
+            call_of(
+                "memory_insert",
+                json!({"path": index_path(index), "insert_line": at, "insert_text": line}),
             )
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (
-            "memory_create".into(),
-            json!({"path": path, "file_text": format!("{line}\n")}),
+        None => call_of(
+            "memory_create",
+            json!({"path": index_path(index), "file_text": format!("{line}\n")}),
         ),
-        Err(e) => return Err(e).with_context(|| format!("cannot read {}", index.display())),
     });
     Ok(calls)
 }
 
+/// The index line goes first, so a failed edit leaves the memory where it
+/// was. `file` is a `/memories/...` path.
+pub fn forget(index: Option<&Path>, file: &str, delete: &str) -> Result<Vec<ToolCall>> {
+    let mut calls = vec![];
+    if let Some(index) = index {
+        let text = read_index(index)?.unwrap_or_default();
+        let rel = file.strip_prefix(&format!("{ROOT}/")).unwrap_or(file);
+        if let Some(line) = ghost::memory::line_of(&text, rel) {
+            calls.push(call_of(
+                "memory_str_replace",
+                json!({"path": index_path(index), "old_str": line, "new_str": ""}),
+            ));
+        }
+    }
+    calls.push(call_of(delete, json!({ "path": file })));
+    Ok(calls)
+}
+
+fn call_of(tool: &str, input: Value) -> ToolCall {
+    (tool.to_string(), input)
+}
+
+fn index_path(index: &Path) -> String {
+    let name = index.file_name().map_or("MEMORY.md".into(), |n| n.to_string_lossy());
+    format!("{ROOT}/{name}")
+}
+
+fn read_index(index: &Path) -> Result<Option<String>> {
+    crate::files::read(index)
+}
+
 pub fn run(serve: &str, calls: &[ToolCall]) -> Result<()> {
-    let errors: Vec<String> = call(&argv(serve)?, calls)?
-        .into_iter()
-        .filter_map(Result::err)
-        .collect();
+    let errors: Vec<String> =
+        call(&argv(serve)?, calls)?.into_iter().filter_map(Result::err).collect();
     match errors.is_empty() {
         true => Ok(()),
         false => bail!("the memory server said: {}", errors.join("; ")),
@@ -106,27 +123,20 @@ pub fn argv(serve: &str) -> Result<Vec<String>> {
 /// `argv` is the command the shell registered for the memory server, run
 /// as the shell would, with the core's environment.
 pub fn call(argv: &[String], calls: &[ToolCall]) -> Result<Vec<Result<String, String>>> {
-    let (cmd, args) = argv
-        .split_first()
-        .ok_or_else(|| anyhow!("serve is empty"))?;
+    let (cmd, args) = argv.split_first().ok_or_else(|| anyhow!("serve is empty"))?;
     let no_answer = |_| anyhow!("{cmd} gave no answer within {}s", TIMEOUT.as_secs());
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let deadline = tokio::time::Instant::now() + TIMEOUT;
-            let client = tokio::time::timeout_at(deadline, start(cmd, args))
-                .await
-                .map_err(no_answer)??;
-            let answers = tokio::time::timeout_at(deadline, each(&client, calls))
-                .await
-                .map_err(no_answer)?;
-            // The server gets a moment to finish its own shutdown; past that,
-            // dropping the client kills it (`kill_on_drop`), so a hung one
-            // never outlives the hook.
-            let _ = tokio::time::timeout(Duration::from_secs(2), client.cancel()).await;
-            Ok(answers)
-        })
+    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        let client =
+            tokio::time::timeout_at(deadline, start(cmd, args)).await.map_err(no_answer)??;
+        let answers =
+            tokio::time::timeout_at(deadline, each(&client, calls)).await.map_err(no_answer)?;
+        // The server gets a moment to finish its own shutdown; past that,
+        // dropping the client kills it (`kill_on_drop`), so a hung one
+        // never outlives the hook.
+        let _ = tokio::time::timeout(Duration::from_secs(2), client.cancel()).await;
+        Ok(answers)
+    })
 }
 
 async fn start(cmd: &str, args: &[String]) -> Result<RunningService<RoleClient, ClientConfig>> {
@@ -254,25 +264,55 @@ pub(crate) mod tests {
             &argv(&serve).unwrap(),
             &[
                 ("memory_create".into(), json!({"path": "/memories/FAIL.md"})),
-                (
-                    "memory_insert".into(),
-                    json!({"path": "/memories/MEMORY.md"}),
-                ),
+                ("memory_insert".into(), json!({"path": "/memories/MEMORY.md"})),
             ],
         )
         .unwrap();
+        assert_eq!(got, [Err("done 1".into())], "the call after a failure is not made");
+        assert_eq!(fs::read_to_string(&log).unwrap().matches("tools/call").count(), 1);
+    }
+
+    #[test]
+    fn forgetting_takes_out_the_index_line_then_calls_the_declared_delete() {
+        let d = TempDir::new().unwrap();
+        let index = d.path().join("MEMORY.md");
+        fs::write(&index, "- [A](a.md) - see [B](b.md)\n- [B](b.md) - b").unwrap();
+        let got = forget(Some(&index), "/memories/b.md", "forget").unwrap();
         assert_eq!(
             got,
-            [Err("done 1".into())],
-            "the call after a failure is not made"
+            [
+                call_of(
+                    "memory_str_replace",
+                    json!({"path": "/memories/MEMORY.md", "old_str": "- [B](b.md) - b", "new_str": ""})
+                ),
+                call_of("forget", json!({"path": "/memories/b.md"})),
+            ],
+            "its own line, not one that links it; a last line with no newline"
         );
+        assert_eq!(forget(Some(&index), "/memories/c.md", "forget").unwrap().len(), 1);
         assert_eq!(
-            fs::read_to_string(&log)
-                .unwrap()
-                .matches("tools/call")
-                .count(),
+            forget(Some(&d.path().join("NONE.md")), "/memories/c.md", "x").unwrap().len(),
             1
         );
+    }
+
+    #[test]
+    fn creating_writes_the_file_then_its_index_line_at_the_end() {
+        let d = TempDir::new().unwrap();
+        let index = d.path().join("MEMORY.md");
+        let first = create(Some(&index), "a", "A", "feedback", "hook", "body").unwrap();
+        assert_eq!(first[0].0, "memory_create");
+        assert_eq!(
+            first[1],
+            call_of(
+                "memory_create",
+                json!({"path": "/memories/MEMORY.md", "file_text": "- [A](a.md) - hook\n"})
+            )
+        );
+        fs::write(&index, "- [X](x.md) - x\n- [Y](y.md) - y\n").unwrap();
+        let next = create(Some(&index), "a", "A", "feedback", "hook", "body").unwrap();
+        assert_eq!(next[1].1["insert_line"], 2);
+        assert_eq!(create(None, "a", "A", "feedback", "hook", "body").unwrap().len(), 1);
     }
 
     #[test]
@@ -286,11 +326,7 @@ pub(crate) mod tests {
     #[test]
     fn a_server_that_answers_nothing_fails_with_why() {
         let d = TempDir::new().unwrap();
-        let e = call(
-            &["/bin/true".to_string()],
-            &[("memory_view".into(), json!({}))],
-        )
-        .unwrap_err();
+        let e = call(&["/bin/true".to_string()], &[("memory_view".into(), json!({}))]).unwrap_err();
         assert!(e.to_string().contains("did not start as a server"), "{e}");
         assert!(call(&[d.path().join("none").display().to_string()], &[]).is_err());
     }

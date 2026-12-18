@@ -19,7 +19,7 @@ pub mod sleep;
 
 pub use adaptation::adaptation;
 pub use call::{Call, Carrier, Close, Infusion, Item, Slice, Where};
-pub use experience::experience;
+pub use experience::{experience, journal::journal};
 pub use expression::expression;
 pub use genome::genome;
 pub use sleep::sleep;
@@ -105,10 +105,7 @@ pub(crate) mod testing {
                     truncated: false,
                 })
                 .collect();
-            Ok(Bundle {
-                said,
-                ..Bundle::default()
-            })
+            Ok(Bundle { said, ..Bundle::default() })
         }
     }
 
@@ -116,10 +113,7 @@ pub(crate) mod testing {
     /// in `<dir>/state`, reading no session.
     pub fn ctx(dir: &Path) -> Infusion {
         Infusion {
-            config: Config {
-                state: dir.join("state"),
-                candidates: true,
-            },
+            config: Config { state: dir.join("state"), candidates: true },
             host: Host::default(),
             source: Box::new(NoSource),
             installed: Box::new(Fixture::new(dir)),
@@ -127,11 +121,6 @@ pub(crate) mod testing {
     }
 
     pub fn call(session: Option<&str>, carrier: Carrier, reset: bool) -> Call {
-        Call {
-            session: session.map(str::to_string),
-            carrier,
-            reset,
-            ..Call::default()
-        }
+        Call { session: session.map(str::to_string), carrier, reset, ..Call::default() }
     }
 }

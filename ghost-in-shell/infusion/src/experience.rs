@@ -2,6 +2,7 @@
 //! struggled with, so the reflector reads what happened and not a raw log.
 //! See the initiative spec `harness-core`, "The five entry points".
 
+pub mod journal;
 pub mod source;
 
 use crate::call::{Call, Infusion, Item};
@@ -9,7 +10,7 @@ use crate::experience::source::Located;
 use crate::expression::delivery::deliver;
 use crate::files::write_atomic;
 use crate::sleep;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -55,27 +56,6 @@ pub struct Did {
     /// Its result was an error.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mcp: Option<McpCall>,
-    /// The file the shell's own file tool wrote, when it wrote one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wrote: Option<Wrote>,
-}
-
-/// A call to one MCP server's tool, by the names the server gives them.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct McpCall {
-    pub server: String,
-    pub tool: String,
-}
-
-/// `text` is the whole file, or an edit's new text.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Wrote {
-    pub path: String,
-    pub text: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub whole: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -152,15 +132,9 @@ impl Bundle {
     /// of their own.
     pub fn conversation_bytes(&self) -> u64 {
         let said = self.said.iter().map(|e| e.text.len());
-        let tool = self
-            .told
-            .iter()
-            .filter(|e| e.who == Who::Tool)
-            .map(|e| e.text.len());
-        let did = self
-            .did
-            .iter()
-            .map(|d| d.input.len() + d.result.as_ref().map_or(0, |r| r.text.len()));
+        let tool = self.told.iter().filter(|e| e.who == Who::Tool).map(|e| e.text.len());
+        let did =
+            self.did.iter().map(|d| d.input.len() + d.result.as_ref().map_or(0, |r| r.text.len()));
         said.chain(tool).chain(did).map(|n| n as u64).sum()
     }
 
@@ -171,9 +145,6 @@ impl Bundle {
         }
         for d in &mut self.did {
             d.truncated |= cut(&mut d.input);
-            if let Some(w) = &mut d.wrote {
-                d.truncated |= cut(&mut w.text);
-            }
             if let Some(r) = &mut d.result {
                 r.truncated |= cut(&mut r.text);
             }
@@ -187,11 +158,8 @@ impl Bundle {
 
     /// Sub-sessions included.
     pub fn struggles(&self) -> Vec<(Struggle, Option<&str>)> {
-        let mut out: Vec<(Struggle, Option<&str>)> = self
-            .friction
-            .iter()
-            .map(|f| (f.kind, f.tool.as_deref()))
-            .collect();
+        let mut out: Vec<(Struggle, Option<&str>)> =
+            self.friction.iter().map(|f| (f.kind, f.tool.as_deref())).collect();
         for s in &self.sub_sessions {
             out.extend(s.struggles());
         }
@@ -228,11 +196,7 @@ pub fn experience(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
             for m in &marks {
                 let _ = writeln!(text, "  {} ({}, {})", m.session, m.reasons.join(", "), m.at);
             }
-            Item {
-                id: "waiting".into(),
-                text,
-                data: serde_json::to_value(&marks)?,
-            }
+            Item { id: "waiting".into(), text, data: serde_json::to_value(&marks)? }
         }
         true => {
             let (_, bundle, at) = pack(ctx, call)?;
@@ -253,8 +217,7 @@ pub fn locate(ctx: &Infusion, call: &Call) -> Result<Located> {
         Some(s) => sleep::read(&ctx.config, s)?,
         None => None,
     } {
-        at.transcript
-            .get_or_insert_with(|| PathBuf::from(m.transcript));
+        at.transcript.get_or_insert_with(|| PathBuf::from(m.transcript));
     }
     ctx.source.locate(call.session.as_deref(), &at)
 }
@@ -265,8 +228,7 @@ pub fn pack(ctx: &Infusion, call: &Call) -> Result<(Located, Bundle, PathBuf)> {
     let bundle = ctx.source.pack(&at)?;
     let path = ctx.config.experience().join(format!("{}.json", at.session));
     let stored = serde_json::to_string_pretty(&bundle.clone().capped())?;
-    write_atomic(&path, stored.as_bytes())
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    write_atomic(&path, stored.as_bytes())?;
     Ok((at, bundle, path))
 }
 
@@ -279,13 +241,7 @@ fn summary(b: &Bundle, at: &std::path::Path) -> String {
     let friction: Vec<String> = counts
         .iter()
         .map(|(k, n)| {
-            format!(
-                "{n} {}",
-                serde_json::to_value(k)
-                    .unwrap_or_default()
-                    .as_str()
-                    .unwrap_or("?")
-            )
+            format!("{n} {}", serde_json::to_value(k).unwrap_or_default().as_str().unwrap_or("?"))
         })
         .collect();
     format!(
@@ -310,13 +266,7 @@ mod tests {
     use super::*;
 
     fn entry(who: Who, text: &str) -> Entry {
-        Entry {
-            at: "t:1".into(),
-            who,
-            kind: None,
-            text: text.into(),
-            truncated: false,
-        }
+        Entry { at: "t:1".into(), who, kind: None, text: text.into(), truncated: false }
     }
 
     #[test]
@@ -338,27 +288,17 @@ mod tests {
     }
 
     #[test]
-    fn capping_cuts_what_a_file_write_wrote() {
-        let b = Bundle {
-            did: vec![Did {
-                at: "t:1".into(),
-                tool: "write".into(),
-                input: "{}".into(),
-                truncated: false,
-                result: None,
-                failed: false,
-                mcp: None,
-                wrote: Some(Wrote {
-                    path: "/f".into(),
-                    text: "x".repeat(CAP * 3),
-                    whole: true,
-                }),
-            }],
-            ..Default::default()
-        }
-        .capped();
-        let d = &b.did[0];
-        assert!(d.truncated && d.wrote.as_ref().unwrap().text.len() <= CAP + 3);
+    fn capping_cuts_a_calls_input() {
+        let did = Did {
+            at: "t:1".into(),
+            tool: "Write".into(),
+            input: "x".repeat(CAP * 3),
+            truncated: false,
+            result: None,
+            failed: false,
+        };
+        let b = Bundle { did: vec![did], ..Default::default() }.capped();
+        assert!(b.did[0].truncated && b.did[0].input.chars().count() == CAP);
     }
 
     #[test]
@@ -373,8 +313,6 @@ mod tests {
                 truncated: false,
                 result: Some(entry(Who::Tool, "hij")),
                 failed: false,
-                mcp: None,
-                wrote: None,
             }],
             sub_sessions: vec![Bundle {
                 said: vec![entry(Who::Agent, &"y".repeat(1_000))],
@@ -396,23 +334,13 @@ mod tests {
                 input: "{}".into(),
                 truncated: false,
                 result: Some(entry(Who::Tool, "r")),
-                mcp: None,
-                wrote: None,
             }],
-            sub_sessions: vec![Bundle {
-                said: vec![entry(Who::Agent, "a")],
-                ..Default::default()
-            }],
+            sub_sessions: vec![Bundle { said: vec![entry(Who::Agent, "a")], ..Default::default() }],
             ..Default::default()
         };
         assert_eq!(
             b.texts(),
-            [
-                (Who::Person, "p"),
-                (Who::Agent, "{}"),
-                (Who::Tool, "r"),
-                (Who::Agent, "a")
-            ]
+            [(Who::Person, "p"), (Who::Agent, "{}"), (Who::Tool, "r"), (Who::Agent, "a")]
         );
     }
 

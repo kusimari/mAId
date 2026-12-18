@@ -19,10 +19,7 @@ use ghost_in_shell_tests::{claude_projects, SESSION as S};
 /// copied to `<dir>/claude`.
 fn ctx(dir: &Path, projects: Option<PathBuf>) -> Infusion {
     Infusion {
-        config: Config {
-            state: dir.join("state"),
-            candidates: true,
-        },
+        config: Config { state: dir.join("state"), candidates: true },
         host: Host::default(),
         source: Box::new(Transcripts { projects }),
         installed: Box::new(Vec::<ghost::installed::Unit>::new()),
@@ -30,11 +27,7 @@ fn ctx(dir: &Path, projects: Option<PathBuf>) -> Infusion {
 }
 
 fn call(session: Option<&str>, carrier: Carrier) -> Call {
-    Call {
-        session: session.map(str::to_string),
-        carrier,
-        ..Call::default()
-    }
+    Call { session: session.map(str::to_string), carrier, ..Call::default() }
 }
 
 #[test]
@@ -50,19 +43,12 @@ fn an_end_event_marks_the_session_and_the_genome_counts_it_waiting() {
         },
         ..call(Some(S), Carrier::Append)
     };
-    assert!(
-        sleep(&c, &end).unwrap().is_empty(),
-        "an ended session is told nothing"
-    );
+    assert!(sleep(&c, &end).unwrap().is_empty(), "an ended session is told nothing");
     let p = picture(&c, &Here::default()).unwrap();
     assert_eq!(p.waiting, 1);
     assert!(render(&p, Slice::Whole).contains("  to reflect on: 1 sessions marked for sleep"));
     let listed = experience(&c, &call(None, Carrier::OnDemand)).unwrap();
-    assert!(
-        listed[0].text.contains(&format!("  {S} (end, ")),
-        "{}",
-        listed[0].text
-    );
+    assert!(listed[0].text.contains(&format!("  {S} (end, ")), "{}", listed[0].text);
 }
 
 #[test]
@@ -71,10 +57,7 @@ fn a_close_names_the_session_and_experience_packs_and_stores_it() {
     let projects = claude_projects(dir.path());
     let c = ctx(dir.path(), Some(projects));
     let close = Call {
-        at: Where {
-            cwd: Some("/work".into()),
-            ..Where::default()
-        },
+        at: Where { cwd: Some("/work".into()), ..Where::default() },
         ..call(Some(S), Carrier::OnDemand)
     };
     assert!(sleep(&c, &close).unwrap()[0].text.ends_with("(close)\n"));
@@ -83,9 +66,7 @@ fn a_close_names_the_session_and_experience_packs_and_stores_it() {
     assert!(stored.is_file());
     assert!(
         got[0].text.contains("(4 by the person)")
-            && got[0]
-                .text
-                .contains("friction: 1 interrupt, 1 refusal, 2 error, 1 retry")
+            && got[0].text.contains("friction: 1 interrupt, 1 refusal, 2 error, 1 retry")
             && got[0].text.contains("2 sub-sessions"),
         "{}",
         got[0].text

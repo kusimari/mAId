@@ -4,7 +4,7 @@
 
 use crate::markdown;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -143,11 +143,7 @@ pub fn rules(unit: &Path, pointer: &str) -> Result<String, String> {
         .filter(|(f, a)| !f.is_empty() && !a.is_empty())
         .ok_or_else(|| format!("rules {pointer:?} is not <file>#<anchor>"))?;
     let rel = Path::new(file);
-    if rel.is_absolute()
-        || rel
-            .components()
-            .any(|c| c == std::path::Component::ParentDir)
-    {
+    if rel.is_absolute() || rel.components().any(|c| c == std::path::Component::ParentDir) {
         return Err(format!("rules {pointer:?} must stay in the unit's dir"));
     }
     let path = unit.parent().unwrap_or(Path::new("/")).join(rel);
@@ -170,9 +166,7 @@ pub fn read_small(path: &Path) -> std::io::Result<String> {
         return Err(Error::other("not a regular file"));
     }
     let mut text = String::new();
-    fs::File::open(path)?
-        .take(MAX_MANIFEST + 1)
-        .read_to_string(&mut text)?;
+    fs::File::open(path)?.take(MAX_MANIFEST + 1).read_to_string(&mut text)?;
     if text.len() as u64 > MAX_MANIFEST {
         return Err(Error::other("larger than 1 MiB"));
     }
@@ -229,65 +223,49 @@ fn from_skill(text: &str) -> Result<Slot, String> {
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
     if flat.is_empty() {
-        return Ok(Slot::Undeclared {
-            description: front.description,
-        });
+        return Ok(Slot::Undeclared { description: front.description });
     }
     parse(unflatten(&flat))
 }
 
-/// Unknown keys are dropped, as the object form ignores unknown fields.
+/// `a.b` keys as a field of `a`, split at the first dot only; a list is
+/// comma-separated. Keys of no field, `contract.` among them, are dropped,
+/// as the object form ignores unknown fields.
 fn unflatten(flat: &BTreeMap<String, String>) -> Value {
-    let list = |s: &str| -> Value {
-        s.split(',')
-            .map(str::trim)
-            .filter(|x| !x.is_empty())
-            .map(|x| Value::String(x.into()))
-            .collect()
-    };
-    let (mut obj, mut signals, mut config, mut state) =
-        (Map::new(), Map::new(), Map::new(), Map::new());
+    let list =
+        |s: &str| json!(s.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>());
+    let mut obj = json!({});
     for (field, value) in flat {
-        let (head, rest) = field.split_once('.').unwrap_or((field, ""));
-        match (head, rest) {
+        let (head, k) = match field.split_once('.') {
+            Some((_, "")) => continue,
+            split => split.unwrap_or((field, "")),
+        };
+        let v = match (head, k) {
+            ("contract", "") => value.parse::<u64>().map_or(json!(value), |n| json!(n)),
+            ("requires" | "record" | "writes", "") => list(value),
+            ("signals", k) if !k.is_empty() => list(value),
+            ("config", k) if !k.is_empty() => {
+                let mut key = key_of(value);
+                if let Some(b) = flat.get(&format!("bind.{k}")) {
+                    key["bind"] = json!(b);
+                }
+                key
+            }
+            ("state", k) if !k.is_empty() => json!(value),
             (
                 "scope" | "job" | "rules" | "package" | "persona" | "repository" | "name"
                 | "delete",
                 "",
-            ) => {
-                obj.insert(head.into(), json!(value));
-            }
-            ("contract", "") => {
-                obj.insert(
-                    head.into(),
-                    value.parse::<u64>().map_or(json!(value), |n| json!(n)),
-                );
-            }
-            ("requires" | "record" | "writes", "") => {
-                obj.insert(head.into(), list(value));
-            }
-            ("signals", kind) if !kind.is_empty() => {
-                signals.insert(kind.into(), list(value));
-            }
-            ("config", key) if !key.is_empty() => {
-                let mut k = key_of(value);
-                if let Some(b) = flat.get(&format!("bind.{key}")) {
-                    k["bind"] = json!(b);
-                }
-                config.insert(key.into(), k);
-            }
-            ("state", part) if !part.is_empty() => {
-                state.insert(part.into(), json!(value));
-            }
-            _ => {}
+            ) => json!(value),
+            _ => continue,
+        };
+        // Only the object fields take a dotted key, so `obj[head]` is never a scalar.
+        match k.is_empty() {
+            true => obj[head] = v,
+            false => obj[head][k] = v,
         }
     }
-    for (k, m) in [("signals", signals), ("config", config), ("state", state)] {
-        if !m.is_empty() {
-            obj.insert(k.into(), Value::Object(m));
-        }
-    }
-    Value::Object(obj)
+    obj
 }
 
 /// `"[secret] [optional] about"`: leading bracketed markers, then the text.
@@ -332,6 +310,38 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    #[test]
+    fn colliding_dotted_keys_read_without_a_panic_and_stay_flat() {
+        let flat: BTreeMap<String, String> = [
+            ("contract", "1"),
+            ("contract.", "2"),
+            ("writes", "a"),
+            ("writes.", "b"),
+            ("scope.x", "y"),
+            ("scope", "turn"),
+            ("job", "j"),
+            ("state.permanent", "store"),
+            ("state.permanent.x", "y"),
+            ("signals.jobs", "a"),
+            ("signals.jobs.b", "c"),
+            ("config.store", "the store"),
+            ("config.a.b", "x"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let v = unflatten(&flat);
+        assert_eq!(
+            (&v["contract"], &v["writes"]),
+            (&json!(1), &json!(["a"])),
+            "a trailing dot is dropped"
+        );
+        assert_eq!(v["state"]["permanent"], "store");
+        assert_eq!(v["state"]["permanent.x"], "y");
+        assert_eq!(v["signals"]["jobs"], json!(["a"]));
+        assert!(v["config"]["a.b"].is_object(), "{v}");
+    }
+
     fn write(dir: &TempDir, name: &str, text: &str) -> std::path::PathBuf {
         let p = dir.path().join(name);
         fs::write(&p, text).unwrap();
@@ -352,10 +362,7 @@ mod tests {
             name: None,
             scope: Scope::Session,
             job: "memory for the personal persona".into(),
-            signals: Signals {
-                jobs: vec!["recall".into(), "save".into()],
-                ..Signals::default()
-            },
+            signals: Signals { jobs: vec!["recall".into(), "save".into()], ..Signals::default() },
             rules: Some("SKILL.md#rules".into()),
             package: Some("pensieve".into()),
             config: BTreeMap::from([
@@ -369,17 +376,10 @@ mod tests {
                 ),
                 (
                     "token".into(),
-                    Key {
-                        about: "a sync token".into(),
-                        secret: true,
-                        optional: true,
-                        bind: None,
-                    },
+                    Key { about: "a sync token".into(), secret: true, optional: true, bind: None },
                 ),
             ]),
-            state: Some(State {
-                permanent: Some("store".into()),
-            }),
+            state: Some(State { permanent: Some("store".into()) }),
             requires: vec!["git".into(), "python".into()],
             record: vec!["specs/*.md#handoff".into(), "docs/*.md#handoff".into()],
             persona: Some("personal".into()),
@@ -429,9 +429,7 @@ mod tests {
             &json!({"name": "p", "repository": "https://example.org/p", "extensions": {"ghost-in-shell": decl}}).to_string(),
         );
         assert_eq!(
-            declared(read(Standard::Plugin, &plugin))
-                .repository
-                .as_deref(),
+            declared(read(Standard::Plugin, &plugin)).repository.as_deref(),
             Some("https://example.org/p")
         );
         // A server's standard repository is its code's, not where its
@@ -450,11 +448,7 @@ mod tests {
         for (file, contract, why) in [
             ("a.md", "", "names no contract"),
             ("b.md", "  ghost-in-shell.contract: \"2\"\n", "contract 2"),
-            (
-                "c.md",
-                "  ghost-in-shell.contract: one\n",
-                "contract \"one\"",
-            ),
+            ("c.md", "  ghost-in-shell.contract: one\n", "contract \"one\""),
         ] {
             let text = format!("---\nname: s\nmetadata:\n{contract}  ghost-in-shell.scope: turn\n  ghost-in-shell.job: j\n---\n");
             let err = read(Standard::Skill, &write(&dir, file, &text)).unwrap_err();
@@ -467,11 +461,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let skill = write(&dir, "SKILL.md", "---\nname: s\ndescription: writes\n---\n");
         let plugin = write(&dir, "plugin.json", r#"{"name":"p","description":"tools"}"#);
-        let undeclared = |d: &str| {
-            Ok(Slot::Undeclared {
-                description: Some(d.into()),
-            })
-        };
+        let undeclared = |d: &str| Ok(Slot::Undeclared { description: Some(d.into()) });
         assert_eq!(read(Standard::Skill, &skill), undeclared("writes"));
         assert_eq!(read(Standard::Plugin, &plugin), undeclared("tools"));
     }
@@ -489,14 +479,8 @@ mod tests {
             let err = read(Standard::Skill, &write(&dir, file, text)).unwrap_err();
             assert!(err.contains(why), "{file}: {err}");
         }
-        let p = write(
-            &dir,
-            "p.json",
-            r#"{"extensions":{"ghost-in-shell":"turn"}}"#,
-        );
-        assert!(read(Standard::Plugin, &p)
-            .unwrap_err()
-            .contains("not an object"));
+        let p = write(&dir, "p.json", r#"{"extensions":{"ghost-in-shell":"turn"}}"#);
+        assert!(read(Standard::Plugin, &p).unwrap_err().contains("not an object"));
         let p = write(&dir, "q.json", "not json");
         assert!(read(Standard::Mcp, &p).unwrap_err().contains("not JSON"));
     }
@@ -517,10 +501,7 @@ mod tests {
             rules(&unit, "SKILL.md#output-rule-0--announce-always").unwrap(),
             "## Output rule 0 — announce, always\n\nfirst\n\n````\n```\n## not a heading\n````\n\n### inner\n\nkept"
         );
-        assert_eq!(
-            rules(&unit, "SKILL.md#next").unwrap(),
-            "  ## Next ##\n\nlater"
-        );
+        assert_eq!(rules(&unit, "SKILL.md#next").unwrap(), "  ## Next ##\n\nlater");
         assert_eq!(rules(&unit, "SKILL.md#inner").unwrap(), "### inner\n\nkept");
         for (pointer, why) in [
             ("SKILL.md#not-a-heading", "no heading"),
@@ -540,19 +521,11 @@ mod tests {
     fn an_unreadable_or_relative_unit_says_why() {
         let dir = TempDir::new().unwrap();
         let gone = dir.path().join("gone.md");
-        assert!(read(Standard::Skill, &gone)
-            .unwrap_err()
-            .contains("cannot read"));
-        assert!(read(Standard::Skill, dir.path())
-            .unwrap_err()
-            .contains("not a regular file"));
+        assert!(read(Standard::Skill, &gone).unwrap_err().contains("cannot read"));
+        assert!(read(Standard::Skill, dir.path()).unwrap_err().contains("not a regular file"));
         let big = write(&dir, "big.json", &" ".repeat(MAX_MANIFEST as usize + 1));
-        assert!(read(Standard::Plugin, &big)
-            .unwrap_err()
-            .contains("larger than"));
+        assert!(read(Standard::Plugin, &big).unwrap_err().contains("larger than"));
         let relative = Path::new("SKILL.md");
-        assert!(read(Standard::Skill, relative)
-            .unwrap_err()
-            .contains("not an absolute path"));
+        assert!(read(Standard::Skill, relative).unwrap_err().contains("not an absolute path"));
     }
 }

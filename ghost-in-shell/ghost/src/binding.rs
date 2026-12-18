@@ -2,6 +2,7 @@
 //! from how the shell registered it. See project.md "The bring-in contract".
 
 use crate::contract::Declaration;
+use crate::ghost::{BringIn, Declared};
 use crate::installed::{Installed, Registration};
 use std::collections::BTreeMap;
 
@@ -67,9 +68,8 @@ pub fn expand(template: &str, var: &dyn Fn(&str) -> Option<String>) -> Option<St
                 None => out.push_str(&var(body)?),
             }
         } else {
-            let end = rest
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
+            let end =
+                rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
             out.push_str(&var(&rest[..end])?);
             rest = &rest[end..];
         }
@@ -92,6 +92,29 @@ fn closing(s: &str) -> Option<usize> {
     None
 }
 
+/// Shown in place of a secret held as a value.
+pub const HIDDEN: &str = "(secret, not shown)";
+
+/// A secret's value only names where it lives (`env:<NAME>`). A secret held
+/// as written makes the bring-in unreadable, and the value is never kept.
+pub fn hide_secrets(b: &mut BringIn) {
+    let Declared::Declared(d) = &b.declared else {
+        return;
+    };
+    let mut literal = None;
+    for (key, _) in d.config.iter().filter(|(_, k)| k.secret) {
+        if let Some(v) = b.values.get_mut(key).filter(|v| !v.starts_with("env:")) {
+            *v = HIDDEN.into();
+            literal.get_or_insert_with(|| key.clone());
+        }
+    }
+    if let Some(key) = literal {
+        b.declared = Declared::Unreadable {
+            why: format!("config {key} is secret, so its value must be env:<NAME>"),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,10 +127,7 @@ mod tests {
             Ok(Listing::default())
         }
         fn var(&self, n: &str) -> Option<String> {
-            self.0
-                .iter()
-                .find(|(k, _)| *k == n)
-                .map(|(_, v)| v.to_string())
+            self.0.iter().find(|(k, _)| *k == n).map(|(_, v)| v.to_string())
         }
     }
 
@@ -131,16 +151,10 @@ mod tests {
         assert_eq!(v("arg:--store").as_deref(), Some("/s"));
         assert_eq!(v("arg:--flag"), None, "no value after it");
         assert_eq!(v("arg:--gone"), None);
-        assert_eq!(
-            v("command").as_deref(),
-            Some(r#"["/bin/srv","--store","/s","--flag"]"#)
-        );
+        assert_eq!(v("command").as_deref(), Some(r#"["/bin/srv","--store","/s","--flag"]"#));
         assert_eq!(v("env:TOKEN").as_deref(), Some("env:MY_TOKEN"));
         assert_eq!(v("env:PLAIN"), None, "a value as written binds nothing");
-        assert_eq!(
-            v("value:memory/MEMORY.md").as_deref(),
-            Some("memory/MEMORY.md")
-        );
+        assert_eq!(v("value:memory/MEMORY.md").as_deref(), Some("memory/MEMORY.md"));
         assert_eq!(v("path:$HOME/x").as_deref(), Some("/h/x"));
         assert_eq!(value("arg:--store", None, &e), None, "nothing registered");
         assert_eq!(v("other:x"), None);
@@ -158,10 +172,7 @@ mod tests {
             expand(t, &e(&[("HOME", "/h"), ("XDG_CONFIG_HOME", "/x")])).as_deref(),
             Some("/x/maid/w/learned.md")
         );
-        assert_eq!(
-            expand(t, &e(&[("MAID_CONFIG", "/m")])).as_deref(),
-            Some("/m/w/learned.md")
-        );
+        assert_eq!(expand(t, &e(&[("MAID_CONFIG", "/m")])).as_deref(), Some("/m/w/learned.md"));
         assert_eq!(expand(t, &e(&[])), None);
         assert_eq!(expand("${UNCLOSED", &e(&[("UNCLOSED", "x")])), None);
     }
@@ -171,13 +182,7 @@ mod tests {
         let mut d: Declaration = serde_json::from_value(serde_json::json!(
             {"contract": 1, "scope": "session", "job": "j"}))
         .unwrap();
-        d.config.insert(
-            "store".into(),
-            Key {
-                bind: Some("arg:--store".into()),
-                ..Key::default()
-            },
-        );
+        d.config.insert("store".into(), Key { bind: Some("arg:--store".into()), ..Key::default() });
         d.config.insert("other".into(), Key::default());
         let got = values(&d, Some(&reg()), &Env(&[]));
         assert_eq!(got, [("store".to_string(), "/s".to_string())].into());

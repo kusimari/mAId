@@ -26,56 +26,62 @@ pub fn ranked<'a>(
     state: Option<&str>,
     here: &Here,
 ) -> Vec<Fit<'a>> {
-    let said = words(prompt);
-    let paths = path_words(prompt);
-    let state = state.map(words).unwrap_or_default();
-    // A place (a location or a file) weighs 2, a word 1.
-    let mut fits: Vec<Fit> = turn(ghost)
-        .filter_map(|(b, d)| {
-            let mut why: Vec<(u32, String)> = place(d, here).into_iter().map(|w| (2, w)).collect();
-            let worded = [("job", &d.signals.jobs), ("outcome", &d.signals.outcomes)]
-                .into_iter()
-                .flat_map(|(kind, terms)| terms.iter().map(move |t| (kind, t)))
-                .filter(|(_, t)| phrase_in(t, &said))
-                .map(|(kind, t)| (1, format!("{kind} {t:?}")));
-            why.extend(worded);
-            why.extend(
-                d.signals
-                    .states
-                    .iter()
-                    .filter(|t| phrase_in(t, &state))
-                    .map(|t| (1, format!("state {t:?}"))),
-            );
-            why.extend(
-                d.signals
-                    .files
-                    .iter()
-                    .filter(|g| {
-                        here::matcher(g).is_ok_and(|m| {
-                            paths.iter().any(|p| {
-                                m.is_match(p)
-                                    || Path::new(p).file_name().is_some_and(|n| m.is_match(n))
-                            })
-                        })
-                    })
-                    .map(|g| (2, format!("named file {g:?}"))),
-            );
-            if no_signals(d) {
-                let shared = words(&d.job).intersection(&said).count();
-                if shared >= 2 {
-                    why.push((1, format!("{shared} words of its job")));
-                }
-            }
-            let score = why.iter().map(|(w, _)| w).sum();
-            (score > 0).then(|| Fit {
-                bring_in: b,
-                score,
-                why: why.into_iter().map(|(_, w)| w).collect(),
-            })
+    let said = Said {
+        words: words(prompt),
+        paths: path_words(prompt),
+        state: state.map(words).unwrap_or_default(),
+    };
+    let fit = |(b, d): (&'a BringIn, &Declaration)| {
+        let why = reasons(d, here, &said);
+        let score = why.iter().map(|(w, _)| w).sum();
+        (score > 0).then(|| Fit {
+            bring_in: b,
+            score,
+            why: why.into_iter().map(|(_, w)| w).collect(),
         })
-        .collect();
+    };
+    let mut fits: Vec<Fit> = turn(ghost).filter_map(fit).collect();
     fits.sort_by_key(|f| std::cmp::Reverse(f.score));
     fits
+}
+
+/// What a turn says, as fit reads it.
+struct Said {
+    words: BTreeSet<String>,
+    paths: Vec<String>,
+    state: BTreeSet<String>,
+}
+
+/// Each signal that matched, and its weight: a place (a location or a
+/// file) weighs 2, a word 1.
+fn reasons(d: &Declaration, here: &Here, said: &Said) -> Vec<(u32, String)> {
+    let s = &d.signals;
+    let mut why: Vec<(u32, String)> = place(d, here).into_iter().map(|w| (2, w)).collect();
+    let terms = [("job", &s.jobs), ("outcome", &s.outcomes)]
+        .into_iter()
+        .flat_map(|(k, ts)| ts.iter().map(move |t| (k, t)));
+    why.extend(
+        terms.filter(|(_, t)| phrase_in(t, &said.words)).map(|(k, t)| (1, format!("{k} {t:?}"))),
+    );
+    why.extend(
+        s.states.iter().filter(|t| phrase_in(t, &said.state)).map(|t| (1, format!("state {t:?}"))),
+    );
+    why.extend(
+        s.files.iter().filter(|g| named(g, &said.paths)).map(|g| (2, format!("named file {g:?}"))),
+    );
+    let shared = words(&d.job).intersection(&said.words).count();
+    if no_signals(d) && shared >= 2 {
+        why.push((1, format!("{shared} words of its job")));
+    }
+    why
+}
+
+/// A path the prompt names, or its file name, matches the glob.
+fn named(glob: &str, paths: &[String]) -> bool {
+    let name_of = |p: &String| Path::new(p).file_name().map(|n| n.to_owned());
+    here::matcher(glob).is_ok_and(|m| {
+        paths.iter().any(|p| m.is_match(p) || name_of(p).is_some_and(|n| m.is_match(n)))
+    })
 }
 
 /// Not among `fitting`, but some word of a signal phrase or of their job is
@@ -102,11 +108,7 @@ pub fn near<'a>(ghost: &'a Ghost, prompt: &str, fitting: &[&BringIn]) -> Vec<&'a
 /// whose bring-ins' location or file signals match here, or whose bound
 /// state location holds the folder. None when that is not exactly one.
 pub fn persona(ghost: &Ghost, here: &Here) -> Option<String> {
-    let all: BTreeSet<&str> = ghost
-        .personas
-        .iter()
-        .filter_map(|p| p.persona.as_deref())
-        .collect();
+    let all: BTreeSet<&str> = ghost.personas.iter().filter_map(|p| p.persona.as_deref()).collect();
     if all.len() == 1 {
         return all.first().map(|p| p.to_string());
     }
@@ -119,15 +121,10 @@ pub fn persona(ghost: &Ghost, here: &Here) -> Option<String> {
         let Some(d) = b.declaration() else {
             continue;
         };
-        let inside = d
-            .state
-            .iter()
-            .flat_map(|s| s.keys())
-            .filter_map(|k| b.value(k))
-            .any(|v| {
-                let v = Path::new(v);
-                v.is_absolute() && cwd.starts_with(v)
-            });
+        let inside = d.state.iter().flat_map(|s| s.keys()).filter_map(|k| b.value(k)).any(|v| {
+            let v = Path::new(v);
+            v.is_absolute() && cwd.starts_with(v)
+        });
         if inside {
             pointed.extend(b.persona.as_deref());
         }
@@ -173,9 +170,7 @@ fn place(d: &Declaration, here: &Here) -> Vec<String> {
 
 fn no_signals(d: &Declaration) -> bool {
     let s = &d.signals;
-    [&s.outcomes, &s.jobs, &s.states, &s.locations, &s.files]
-        .iter()
-        .all(|v| v.is_empty())
+    [&s.outcomes, &s.jobs, &s.states, &s.locations, &s.files].iter().all(|v| v.is_empty())
 }
 
 /// A phrase is in a text when every one of its content words is.
@@ -196,12 +191,10 @@ pub fn words(text: &str) -> BTreeSet<String> {
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .filter(|w| !STOP.contains(&w.as_str()))
-        .map(
-            |w| match w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") {
-                true => w[..w.len() - 1].to_string(),
-                false => w,
-            },
-        )
+        .map(|w| match w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") {
+            true => w[..w.len() - 1].to_string(),
+            false => w,
+        })
         .collect()
 }
 
@@ -211,10 +204,7 @@ pub fn path_words(prompt: &str) -> Vec<String> {
         .split_whitespace()
         .map(|w| {
             w.trim_matches(|c: char| {
-                matches!(
-                    c,
-                    '`' | '"' | '\'' | ',' | '(' | ')' | ':' | ';' | '?' | '!'
-                )
+                matches!(c, '`' | '"' | '\'' | ',' | '(' | ')' | ':' | ';' | '?' | '!')
             })
         })
         .map(|w| w.trim_end_matches('.'))
@@ -266,30 +256,12 @@ mod tests {
             "a",
             "personal",
             &[
-                (
-                    "loc",
-                    &turn("j", "  ghost-in-shell.signals.locations: '*-vault'\n"),
-                ),
-                (
-                    "files",
-                    &turn("j", "  ghost-in-shell.signals.files: specs/project.md\n"),
-                ),
-                (
-                    "jobs",
-                    &turn("j", "  ghost-in-shell.signals.jobs: draft an email\n"),
-                ),
-                (
-                    "outcomes",
-                    &turn("j", "  ghost-in-shell.signals.outcomes: shipped release\n"),
-                ),
-                (
-                    "states",
-                    &turn("j", "  ghost-in-shell.signals.states: review\n"),
-                ),
-                (
-                    "named",
-                    &turn("j", "  ghost-in-shell.signals.files: '*.xlsx'\n"),
-                ),
+                ("loc", &turn("j", "  ghost-in-shell.signals.locations: '*-vault'\n")),
+                ("files", &turn("j", "  ghost-in-shell.signals.files: specs/project.md\n")),
+                ("jobs", &turn("j", "  ghost-in-shell.signals.jobs: draft an email\n")),
+                ("outcomes", &turn("j", "  ghost-in-shell.signals.outcomes: shipped release\n")),
+                ("states", &turn("j", "  ghost-in-shell.signals.states: review\n")),
+                ("named", &turn("j", "  ghost-in-shell.signals.files: '*.xlsx'\n")),
             ],
         );
         let m = crate::testing::ghost_of(dir.path());
@@ -308,60 +280,31 @@ mod tests {
             "the repo root's name is"
         );
         let nowhere = Here::default();
+        assert_eq!(names(&fit(&m, "please draft emails to Ann", None, &nowhere)), ["jobs"]);
+        assert_eq!(names(&fit(&m, "until the release is shipped", None, &nowhere)), ["outcomes"]);
+        assert_eq!(names(&fit(&m, "go on", Some("review"), &nowhere)), ["states"]);
         assert_eq!(
-            names(&fit(&m, "please draft emails to Ann", None, &nowhere)),
-            ["jobs"]
-        );
-        assert_eq!(
-            names(&fit(&m, "until the release is shipped", None, &nowhere)),
-            ["outcomes"]
-        );
-        assert_eq!(
-            names(&fit(&m, "go on", Some("review"), &nowhere)),
-            ["states"]
-        );
-        assert_eq!(
-            names(&fit(
-                &m,
-                "sum the totals in `q3/report.xlsx`",
-                None,
-                &nowhere
-            )),
+            names(&fit(&m, "sum the totals in `q3/report.xlsx`", None, &nowhere)),
             ["named"]
         );
         let score =
             |prompt: &str, state: Option<&str>, h: &Here| fit(&m, prompt, state, h)[0].score;
         assert_eq!(score("", None, &here), 2, "a location or a file weighs 2");
-        assert_eq!(
-            score("sum `q3/report.xlsx`", None, &nowhere),
-            2,
-            "a named file too"
-        );
+        assert_eq!(score("sum `q3/report.xlsx`", None, &nowhere), 2, "a named file too");
         assert_eq!(score("draft emails", None, &nowhere), 1, "a word weighs 1");
         assert_eq!(score("go on", Some("review"), &nowhere), 1);
-        assert!(
-            fit(&m, "draft a plan", None, &nowhere).is_empty(),
-            "half a phrase is not a fit"
-        );
+        assert!(fit(&m, "draft a plan", None, &nowhere).is_empty(), "half a phrase is not a fit");
     }
 
     #[test]
     fn without_signals_two_job_words_fit_and_one_does_not() {
         let dir = TempDir::new().unwrap();
-        part(
-            dir.path(),
-            "a",
-            "personal",
-            &[("plain", &turn("capture voice transcripts", ""))],
-        );
+        part(dir.path(), "a", "personal", &[("plain", &turn("capture voice transcripts", ""))]);
         part(dir.path(), "b", "personal", &[]);
         let m = crate::testing::ghost_of(dir.path());
         let h = Here::default();
         assert!(fit(&m, "a voice memo", None, &h).is_empty());
-        assert_eq!(
-            names(&fit(&m, "capture this voice memo", None, &h)),
-            ["plain"]
-        );
+        assert_eq!(names(&fit(&m, "capture this voice memo", None, &h)), ["plain"]);
     }
 
     #[test]
@@ -381,10 +324,8 @@ mod tests {
                 )
             })
             .collect();
-        let mut all: Vec<(&str, &str)> = skills
-            .iter()
-            .map(|(a, b)| (a.as_str(), b.as_str()))
-            .collect();
+        let mut all: Vec<(&str, &str)> =
+            skills.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let session = "  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: session\n  ghost-in-shell.job: deploy things\n  ghost-in-shell.signals.jobs: deploy\n";
         all.push(("mem", session));
         all.push(("bare", "  other.key: x\n"));
@@ -398,11 +339,8 @@ mod tests {
     #[test]
     fn the_persona_is_guessed_from_the_location_only_when_one_is_pointed_at() {
         let dir = TempDir::new().unwrap();
-        let (home, job, both) = (
-            dir.path().join("home-repo"),
-            dir.path().join("job-repo"),
-            dir.path().join("both"),
-        );
+        let (home, job, both) =
+            (dir.path().join("home-repo"), dir.path().join("job-repo"), dir.path().join("both"));
         for (d, f) in [
             (&home, "vault.md"),
             (&job, "service.toml"),
@@ -416,25 +354,16 @@ mod tests {
             dir.path(),
             "mine",
             "personal",
-            &[(
-                "n",
-                &turn("j", "  ghost-in-shell.signals.files: vault.md\n"),
-            )],
+            &[("n", &turn("j", "  ghost-in-shell.signals.files: vault.md\n"))],
         );
         part(
             dir.path(),
             "theirs",
             "work",
-            &[(
-                "w",
-                &turn("j", "  ghost-in-shell.signals.files: service.toml\n"),
-            )],
+            &[("w", &turn("j", "  ghost-in-shell.signals.files: service.toml\n"))],
         );
         let m = crate::testing::ghost_of(dir.path());
-        assert_eq!(
-            persona(&m, &Here::at(Some(&home))).as_deref(),
-            Some("personal")
-        );
+        assert_eq!(persona(&m, &Here::at(Some(&home))).as_deref(), Some("personal"));
         assert_eq!(persona(&m, &Here::at(Some(&job))).as_deref(), Some("work"));
         assert_eq!(persona(&m, &Here::at(Some(&both))), None);
         assert_eq!(persona(&m, &Here::at(Some(dir.path()))), None);
@@ -449,10 +378,7 @@ mod tests {
         part(dir.path(), "mine", "personal", &[]);
         Fixture::new(dir.path()).server("theirs", "m", memory("work", store.to_str().unwrap()));
         let m = crate::testing::ghost_of(dir.path());
-        assert_eq!(
-            persona(&m, &Here::at(Some(&store.join("memory")))).as_deref(),
-            Some("work")
-        );
+        assert_eq!(persona(&m, &Here::at(Some(&store.join("memory")))).as_deref(), Some("work"));
     }
 
     #[test]
@@ -494,14 +420,9 @@ mod tests {
         let m = crate::testing::ghost_of(dir.path());
         let here = Here::at(None);
         let near = |p: &str| -> Vec<String> {
-            let fitting: Vec<&BringIn> = ranked(&m, p, None, &here)
-                .iter()
-                .map(|f| f.bring_in)
-                .collect();
-            near(&m, p, &fitting)
-                .iter()
-                .map(|b| b.name.clone())
-                .collect()
+            let fitting: Vec<&BringIn> =
+                ranked(&m, p, None, &here).iter().map(|f| f.bring_in).collect();
+            near(&m, p, &fitting).iter().map(|b| b.name.clone()).collect()
         };
         assert_eq!(near("an email to the garden club"), ["mailer", "planner"]);
         assert_eq!(names(&fit(&m, "draft an email", None, &here)), ["mailer"]);

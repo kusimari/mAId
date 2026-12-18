@@ -31,18 +31,12 @@ pub fn section(text: &str, anchor: &str) -> Option<String> {
     let all = headings(text);
     let at = all.iter().position(|(_, t, _)| slug(t) == anchor)?;
     let (level, _, start) = all[at];
-    let end = all[at + 1..]
-        .iter()
-        .find(|(l, _, _)| *l <= level)
-        .map_or(text.len(), |(_, _, s)| *s);
+    let end = all[at + 1..].iter().find(|(l, _, _)| *l <= level).map_or(text.len(), |(_, _, s)| *s);
     Some(text[start..end].trim_end().to_string())
 }
 
 pub fn title(text: &str) -> Option<String> {
-    headings(text)
-        .into_iter()
-        .find(|(l, _, _)| *l == HeadingLevel::H1)
-        .map(|(_, t, _)| t)
+    headings(text).into_iter().find(|(l, _, _)| *l == HeadingLevel::H1).map(|(_, t, _)| t)
 }
 
 /// Paragraphs and list items outside fenced code and headings, each on one
@@ -120,10 +114,7 @@ mod tests {
         let text = "- Use `tr`, **never** [sed](x.md), *wrapped\n  span*.\n  - not here: nested\n";
         assert_eq!(
             blocks(text),
-            [
-                "Use `tr`, **never** [sed](x.md), *wrapped span*.",
-                "not here: nested"
-            ]
+            ["Use `tr`, **never** [sed](x.md), *wrapped span*.", "not here: nested"]
         );
     }
 

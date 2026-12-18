@@ -19,7 +19,7 @@ pub const EXE: &str = "bin/ghost-claude";
 pub const PLACEHOLDER: &str = "@ghost-claude@";
 
 /// The files that name the executable.
-const NAMING: &[&str] = &["hooks/hooks.json", ".mcp.json", "skills/reflect/SKILL.md"];
+const NAMING: &[&str] = &["hooks/hooks.json", ".mcp.json"];
 
 /// Returns the version: the hash of the staged content, by plain's rule. Under
 /// nix the prefix is a store path, so the version moves with the binary.
@@ -32,9 +32,8 @@ pub fn stage(plugin: &Path, exe: &Path, out: &Path, prefix: &Path) -> Result<Str
     let named = prefix.join(EXE).display().to_string();
     // Claude Code runs a hook's command through a shell, and the path goes
     // into JSON text: a path that needs quoting in either is refused.
-    if let Some(c) = named
-        .chars()
-        .find(|c| !(c.is_ascii_alphanumeric() || "/._-+@:,=".contains(*c)))
+    if let Some(c) =
+        named.chars().find(|c| !(c.is_ascii_alphanumeric() || "/._-+@:,=".contains(*c)))
     {
         bail!("{named} holds {c:?}; install the ghost under a path of plain characters");
     }
@@ -50,8 +49,7 @@ pub fn stage(plugin: &Path, exe: &Path, out: &Path, prefix: &Path) -> Result<Str
     let version = stage::version(&to)?;
     stage::fill_version(&to, &version)?;
     write_json(
-        &out.join(MARKETPLACE_DIR)
-            .join(".claude-plugin/marketplace.json"),
+        &out.join(MARKETPLACE_DIR).join(".claude-plugin/marketplace.json"),
         &json!({
             "name": MARKETPLACE,
             "owner": {"name": "mAId"},
@@ -127,15 +125,9 @@ mod tests {
         .unwrap();
         assert_eq!(manifest["name"], "ghost");
         assert_eq!(manifest["version"], v);
-        assert_eq!(
-            manifest["extensions"]["ghost-in-shell"]["name"],
-            crate::installed::ADAPTER
-        );
+        assert_eq!(manifest["extensions"]["ghost-in-shell"]["name"], crate::installed::ADAPTER);
         assert_eq!(fs::read_to_string(out.join(EXE)).unwrap(), "binary");
-        assert!(out
-            .join(MARKETPLACE_DIR)
-            .join(".claude-plugin/marketplace.json")
-            .is_file());
+        assert!(out.join(MARKETPLACE_DIR).join(".claude-plugin/marketplace.json").is_file());
     }
 
     #[test]
@@ -145,9 +137,7 @@ mod tests {
         fs::write(&exe, "binary").unwrap();
         for bad in ["/p/my ghost", "/p/$(x)", "/p/a\"b"] {
             let out = dir.path().join("out");
-            let e = stage(&plugin(), &exe, &out, Path::new(bad))
-                .unwrap_err()
-                .to_string();
+            let e = stage(&plugin(), &exe, &out, Path::new(bad)).unwrap_err().to_string();
             assert!(e.contains("plain characters"), "{bad}: {e}");
             let _ = fs::remove_dir_all(&out);
         }
@@ -163,11 +153,7 @@ mod tests {
         };
         let a = at("a", "/p/one", &plugin());
         assert_eq!(at("b", "/p/one", &plugin()), a);
-        assert_ne!(
-            at("c", "/p/two", &plugin()),
-            a,
-            "the hooks name another binary"
-        );
+        assert_ne!(at("c", "/p/two", &plugin()), a, "the hooks name another binary");
         let src = dir.path().join("src");
         stage::copy_tree(&plugin(), &src).unwrap();
         fs::write(src.join("agents/reflector.md"), "changed").unwrap();

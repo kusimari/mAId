@@ -35,9 +35,7 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new(dir: &Path) -> Fixture {
-        Fixture {
-            root: dir.join("units"),
-        }
+        Fixture { root: dir.join("units") }
     }
 
     fn list(&self) -> PathBuf {
@@ -66,10 +64,7 @@ impl Fixture {
         let dir = self.dir(part);
         let manifest = dir.join(".claude-plugin/plugin.json");
         if !manifest.exists() {
-            write(
-                &manifest,
-                &json!({"name": part, "repository": repository(part)}).to_string(),
-            );
+            write(&manifest, &json!({"name": part, "repository": repository(part)}).to_string());
         }
         self.change(|units| {
             let i = match units.iter().position(|u| u.name == name) {
@@ -91,10 +86,7 @@ impl Fixture {
     pub fn server(&self, part: &str, name: &str, decl: Value) -> PathBuf {
         self.plugin(part, |_| {});
         let manifest = self.dir(part).join(format!("servers/{name}/server.json"));
-        write(
-            &manifest,
-            &json!({"name": name, "_meta": {crate::NAME: decl}}).to_string(),
-        );
+        write(&manifest, &json!({"name": name, "_meta": {crate::NAME: decl}}).to_string());
         self.change(|units| {
             if !units.iter().any(|u| u.kind == Kind::Mcp && u.name == name) {
                 units.push(Unit::new(Kind::Mcp, name));
@@ -153,10 +145,7 @@ impl Fixture {
             );
         }
         let mut u = Unit::new(Kind::Plugin, format!("{name}@{lender}"));
-        u.from = Some(Origin {
-            marketplace: lender.into(),
-            ..Origin::default()
-        });
+        u.from = Some(Origin { marketplace: lender.into(), ..Origin::default() });
         self.change(|units| {
             units.retain(|x| x.name != u.name);
             units.push(u);
@@ -167,10 +156,7 @@ impl Fixture {
     /// itself declares nothing.
     pub fn lend(&self, part: &str, name: &str, lender: &str) {
         let dir = self.dir(part);
-        let from = Some(Origin {
-            marketplace: lender.into(),
-            ..Origin::default()
-        });
+        let from = Some(Origin { marketplace: lender.into(), ..Origin::default() });
         let server = dir.join(format!("servers/{name}/server.json"));
         if server.is_file() {
             let at = dir.join(format!("overlays/{name}/server.json"));
@@ -185,11 +171,7 @@ impl Fixture {
         }
         let mut found = None;
         self.plugin(part, |p| {
-            found = p
-                .contents
-                .iter()
-                .position(|s| s.name == name)
-                .map(|i| p.contents.remove(i));
+            found = p.contents.iter().position(|s| s.name == name).map(|i| p.contents.remove(i));
         });
         let declared = found.and_then(|s| s.manifest).expect("a unit of the part");
         write(
@@ -197,10 +179,7 @@ impl Fixture {
             &fs::read_to_string(&declared).unwrap(),
         );
         let manifest = self.root.join(format!("lent/{name}/SKILL.md"));
-        write(
-            &manifest,
-            &format!("---\nname: {name}\ndescription: about {name}\n---\n"),
-        );
+        write(&manifest, &format!("---\nname: {name}\ndescription: about {name}\n---\n"));
         let mut u = Unit::new(Kind::Skill, name);
         u.manifest = Some(manifest);
         u.from = from;
@@ -218,10 +197,7 @@ impl Fixture {
 /// The fixture shell's adapter is the bring-in named `adapter`.
 impl Installed for Fixture {
     fn read(&self, _: Option<&Path>) -> anyhow::Result<Listing> {
-        Ok(Listing {
-            units: self.units(),
-            not_understood: vec![],
-        })
+        Ok(Listing { units: self.units(), not_understood: vec![] })
     }
 
     fn adapter(&self) -> Option<&str> {

@@ -7,7 +7,6 @@ use crate::package::{self, MARKETPLACE, MARKETPLACE_DIR, PLUGIN_ID};
 use crate::plugins::{place_steps, Cli};
 use crate::reuse::{self, Reuse};
 use anyhow::{anyhow, bail, Result};
-use ghost::installed::{Installed, Kind};
 use plain::claude_config::ConfigDir;
 use plain::profile::Profile;
 use plain::record::{self, Item, Own, Package, What};
@@ -23,10 +22,8 @@ pub const RECORD: &str = "ghost";
 /// installed with.
 pub const WITH_PLAIN: &str = "plain";
 /// What a generation of the ghost's profile must hold for Claude Code.
-pub const NEEDS: &[&str] = &[
-    "bin/ghost-claude",
-    "share/ghost/marketplace/plugins/ghost/.claude-plugin/plugin.json",
-];
+pub const NEEDS: &[&str] =
+    &["bin/ghost-claude", "share/ghost/marketplace/plugins/ghost/.claude-plugin/plugin.json"];
 
 pub struct Setup {
     /// The checkout it installs from.
@@ -47,9 +44,7 @@ impl Setup {
         let state_home = var("XDG_STATE_HOME").unwrap_or_else(|| format!("{home}/.local/state"));
         let path_or = |k: &str, default: String| -> Result<PathBuf> {
             let p = PathBuf::from(var(k).unwrap_or(default));
-            p.is_absolute()
-                .then_some(p)
-                .ok_or_else(|| anyhow!("{k} must be an absolute path"))
+            p.is_absolute().then_some(p).ok_or_else(|| anyhow!("{k} must be an absolute path"))
         };
         Ok(Setup {
             root: root.to_path_buf(),
@@ -81,10 +76,7 @@ impl Setup {
     }
 
     pub fn record(&self) -> Own {
-        Own {
-            records: self.records.clone(),
-            package: RECORD.into(),
-        }
+        Own { records: self.records.clone(), package: RECORD.into() }
     }
 
     pub fn installed(&self) -> Claude {
@@ -92,10 +84,7 @@ impl Setup {
     }
 
     pub fn cli(&self) -> Cli {
-        Cli {
-            config: self.claude.clone(),
-            path: self.path.clone(),
-        }
+        Cli { config: self.claude.clone(), path: self.path.clone() }
     }
 }
 
@@ -126,9 +115,7 @@ fn nix_build(s: &Setup, attr: &str) -> Result<Option<PathBuf>> {
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(Some(PathBuf::from(
-        String::from_utf8_lossy(&out.stdout).trim(),
-    )))
+    Ok(Some(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())))
 }
 
 /// The revision the reuse check wants. With nix that is the flake's package,
@@ -139,9 +126,7 @@ pub fn this_checkouts_plain(s: &Setup) -> Result<String> {
         let dir = tempfile::TempDir::new()?;
         return plain::stage::plain(&s.resources(), &dir.path().join("out"), &[]);
     };
-    let manifest = built
-        .join(plain::stage::PLUGIN)
-        .join(".claude-plugin/plugin.json");
+    let manifest = built.join(plain::stage::PLUGIN).join(".claude-plugin/plugin.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&manifest)?)?;
     v["version"]
         .as_str()
@@ -159,7 +144,7 @@ pub fn this_checkouts_ghost(s: &Setup) -> Result<String> {
 
 /// Where plain's install keeps its things must be known before anything is
 /// built, so a run outside `just` fails before the ghost's profile moves.
-fn plain_env() -> Result<()> {
+pub fn plain_env() -> Result<()> {
     plain::shared::profile_dir()?;
     plain::shared::manifest_dirs()?;
     plain::shared::memory_store_file()?;
@@ -171,90 +156,24 @@ pub fn install(s: &Setup) -> Result<u8> {
     validate(s)?;
     plain_env()?;
     foreign_marketplace(s)?;
-    s.profile()
-        .install(|out| package::stage(&s.plugin(), &s.exe, out, &s.profile).map(drop))?;
+    s.profile().install(|out| package::stage(&s.plugin(), &s.exe, out, &s.profile).map(drop))?;
     println!("{}", s.profile().status());
     let want = this_checkouts_plain(s)?;
     let mut rc = 0;
     let reuse = reuse::check(&s.installed(), &want)?;
-    println!(
-        "plain    {}",
-        reuse.said("installing the resources from this checkout")
-    );
+    println!("plain    {}", reuse.said("installing the resources from this checkout"));
     let plain_at = match reuse {
         Reuse::Reused(v) | Reuse::Disabled(v) => v,
         Reuse::Install(_) => {
             rc = plain::install::all(&s.root, None)?;
             // What is live now, not what was wanted, so the record and the
             // warning name what Claude Code has.
-            reuse::plain_plugin(&s.installed())?
-                .and_then(|u| reuse::version_of(&u))
-                .unwrap_or(want)
+            reuse::plain_plugin(&s.installed())?.and_then(|u| reuse::version_of(&u)).unwrap_or(want)
         }
     };
     place(s)?;
     write_record(s, &plain_at)?;
     Ok(rc)
-}
-
-/// Nothing is written to HOME, the profiles, Claude Code or the records. It
-/// never runs `claude`, so it refuses what install refuses only as far as
-/// Claude Code's records show. It builds the packages as install does, to
-/// learn their versions.
-pub fn dry_run(s: &Setup) -> Result<u8> {
-    validate(s)?;
-    plain_env()?;
-    not_foreign(recorded_marketplace(s))?;
-    let nix = plain::shared::find_on(s.path.as_deref(), "nix");
-    if nix.is_none() && std::fs::symlink_metadata(&s.profile).is_ok_and(|m| m.is_symlink()) {
-        bail!(
-            "{} is a nix profile and nix is not on PATH; put nix on PATH, or remove the profile",
-            s.profile.display()
-        );
-    }
-    let say = |what: &str, text: String| println!("(dry-run) {what:<8} {text}");
-    let ghost = this_checkouts_ghost(s)?;
-    let profile = match package::version_in(&s.profile) {
-        Some(v) if v == ghost => format!("unchanged, ghost {v} is live"),
-        Some(v) => format!("a new generation with ghost {ghost} (now {v})"),
-        None => format!("a new generation with ghost {ghost} (now none)"),
-    };
-    say("profile", format!("{}: {profile}", s.profile.display()));
-    let want = this_checkouts_plain(s)?;
-    let every: Vec<&str> = Agent::ALL.iter().map(|a| a.name()).collect();
-    let install = format!(
-        "would install plain from this checkout for every agent ({}): its profile, each agent where plain's own install puts it, and the browser server",
-        every.join(", ")
-    );
-    say("plain", reuse::check(&s.installed(), &want)?.said(&install));
-    let now = s
-        .installed()
-        .read(None)?
-        .units
-        .into_iter()
-        .find(|u| u.kind == Kind::Plugin && u.name == PLUGIN_ID)
-        .map_or("not installed".into(), |u| {
-            format!(
-                "now {}",
-                reuse::version_of(&u).unwrap_or("no version".into())
-            )
-        });
-    say(
-        "claude",
-        format!(
-            "plugin {PLUGIN_ID} {ghost} from marketplace {MARKETPLACE} at {} ({now})",
-            s.profile.join(MARKETPLACE_DIR).display()
-        ),
-    );
-    say(
-        "record",
-        s.records
-            .join(format!("{RECORD}.json"))
-            .display()
-            .to_string(),
-    );
-    println!("nothing written");
-    Ok(0)
 }
 
 pub fn place(s: &Setup) -> Result<()> {
@@ -290,7 +209,7 @@ fn foreign_marketplace(s: &Setup) -> Result<()> {
     not_foreign(s.cli().marketplace(MARKETPLACE)?)
 }
 
-fn not_foreign(registered: Option<PathBuf>) -> Result<()> {
+pub fn not_foreign(registered: Option<PathBuf>) -> Result<()> {
     match registered {
         Some(at) if !is_ghosts(&at) => bail!(
             "a marketplace named {MARKETPLACE} is at {}, which is not a ghost profile's; remove it (claude plugin marketplace remove {MARKETPLACE}) to install the ghost",
@@ -298,17 +217,6 @@ fn not_foreign(registered: Option<PathBuf>) -> Result<()> {
         ),
         _ => Ok(()),
     }
-}
-
-/// Read from Claude Code's own file, for a dry run that must not run `claude`.
-fn recorded_marketplace(s: &Setup) -> Option<PathBuf> {
-    let file = s.claude.dir().join("plugins/known_marketplaces.json");
-    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
-    let m = &v[MARKETPLACE];
-    m["source"]["path"]
-        .as_str()
-        .or(m["installLocation"].as_str())
-        .map(PathBuf::from)
 }
 
 /// Whether a marketplace dir is a ghost profile's, by its shape, so a
@@ -332,9 +240,7 @@ pub fn write_record(s: &Setup, plain_at: &str) -> Result<()> {
     record::record_package(
         &own,
         Package {
-            source: Some(plain::install::project_source(
-                plain::install::Checkout::read(&s.root),
-            )),
+            source: Some(plain::install::project_source(plain::install::Checkout::read(&s.root))),
             root: Some(s.profile.clone()),
             config: None,
         },
@@ -374,10 +280,7 @@ mod tests {
             profile: dir.join("ghost/profile"),
             claude: ConfigDir::new(&dir.join("home"), None),
             records: dir.join("records"),
-            config: ghost::config::Config {
-                state: dir.join("state"),
-                candidates: true,
-            },
+            config: ghost::config::Config { state: dir.join("state"), candidates: true },
             exe: dir.join("exe"),
             path: None,
         }
@@ -389,10 +292,7 @@ mod tests {
         let s = setup(dir.path());
         write_record(&s, "1.0.0-a").unwrap();
         assert!(s.records.join("ghost.json").is_file());
-        assert!(
-            !s.records.join("maid.json").exists(),
-            "plain's is not touched"
-        );
+        assert!(!s.records.join("maid.json").exists(), "plain's is not touched");
         assert_eq!(installed_with(&s).unwrap().as_deref(), Some("1.0.0-a"));
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(s.records.join("ghost.json")).unwrap())
@@ -407,9 +307,7 @@ mod tests {
 
     #[test]
     fn only_a_ghost_profiles_marketplace_is_the_ghosts() {
-        assert!(is_ghosts(Path::new(
-            "/s/maid/ghost/profile/share/ghost/marketplace"
-        )));
+        assert!(is_ghosts(Path::new("/s/maid/ghost/profile/share/ghost/marketplace")));
         assert!(!is_ghosts(Path::new("/home/me/my-own-marketplace")));
     }
 
@@ -417,11 +315,7 @@ mod tests {
     fn a_mismatch_warns_and_a_match_says_nothing() {
         let dir = TempDir::new().unwrap();
         let s = setup(dir.path());
-        assert_eq!(
-            revision_warning(&s).unwrap(),
-            None,
-            "no record, nothing to compare"
-        );
+        assert_eq!(revision_warning(&s).unwrap(), None, "no record, nothing to compare");
         write_record(&s, "1.0.0-a").unwrap();
         let w = revision_warning(&s).unwrap().unwrap();
         assert!(w.contains("mAId's plugin is not installed"), "{w}");

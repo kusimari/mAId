@@ -59,11 +59,7 @@ fn git(dir: &Path, args: &[&str]) {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 struct Home {
@@ -79,24 +75,13 @@ impl Home {
         self.path().join("store")
     }
 
-    fn transcript(&self) -> PathBuf {
-        self.path()
-            .join(format!(".claude/projects/-work/{SESSION}.jsonl"))
-    }
-
-    /// What writing-style does on "new rule:": the memory tool call in the
-    /// session's transcript, and the memory file and index line the server
-    /// leaves in the store.
+    /// What writing-style does on "new rule:": the memory file and index
+    /// line the server leaves in the store, and the journal's line.
     fn save_rule(&self, slug: &str, rule: &str) {
         let body = format!(
             "---\nname: \"writing-style: {rule}\"\ndescription: \"{rule}\"\nmetadata:\n  type: feedback\n  bring-in: writing-style\n---\n\n{rule}\n"
         );
-        self.save(
-            &format!("writing-style-{slug}"),
-            &body,
-            &format!("writing-style: {rule}"),
-            rule,
-        );
+        self.save(&format!("writing-style-{slug}"), &body, &format!("writing-style: {rule}"), rule);
     }
 
     /// What the agent does on its own when the memory server's instructions
@@ -110,23 +95,14 @@ impl Home {
         );
     }
 
+    /// The server's write, then what the after-tool hook journals for it.
     fn save(&self, file: &str, body: &str, name: &str, hook: &str) {
         let path = format!("/memories/{file}.md");
-        let id = format!("toolu_{file}");
-        let lines = [
-            json!({"type": "assistant", "isSidechain": false, "sessionId": SESSION, "cwd": "/work",
-                "message": {"role": "assistant", "content": [{"type": "tool_use", "id": id,
-                    "name": "mcp__personal-memory__memory_create",
-                    "input": {"path": path, "file_text": body}}]}}),
-            json!({"type": "user", "isSidechain": false, "sessionId": SESSION, "cwd": "/work",
-                "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": id,
-                    "content": format!("Created {path}")}]}}),
-        ];
-        let mut t = fs::read_to_string(self.transcript()).unwrap();
-        for l in lines {
-            t.push_str(&format!("{l}\n"));
-        }
-        fs::write(self.transcript(), t).unwrap();
+        let call = json!({"session_id": SESSION, "hook_event_name": "PostToolUse", "cwd": "/work",
+            "tool_name": "mcp__personal-memory__memory_create",
+            "tool_input": {"path": path, "file_text": body},
+            "tool_response": [{"type": "text", "text": format!("File created successfully at: {path}")}],
+            "mcp_server": {"name": "personal-memory", "source": "user"}});
         let dir = self.store().join("memory");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(format!("{file}.md")), body).unwrap();
@@ -134,6 +110,11 @@ impl Home {
         let mut i = fs::read_to_string(&index).unwrap_or_default();
         i.push_str(&format!("- [{name}]({file}.md) - {hook}\n"));
         fs::write(index, i).unwrap();
+        let journaled = self.text(
+            &["journal", "--carrier", "append", "--input", "-", "--claude-event", "PostToolUse"],
+            Some(&call.to_string()),
+        );
+        assert_eq!(journaled, "", "the hook answers nothing");
     }
 
     /// A HOME with mAId's install manifest (its memory on a store that is a clone of a
@@ -143,10 +124,7 @@ impl Home {
     fn new() -> Home {
         let dir = TempDir::new().unwrap();
         let h = dir.path();
-        copy(
-            &ghost_in_shell_tests::fixture_projects(),
-            &h.join(".claude/projects"),
-        );
+        copy(&ghost_in_shell_tests::fixture_projects(), &h.join(".claude/projects"));
         let remote = h.join("remote.git");
         fs::create_dir_all(&remote).unwrap();
         git(&remote, &["init", "--bare", "-q"]);
@@ -189,10 +167,7 @@ impl Home {
                 .unwrap(),
         );
         for (from, to) in [
-            (
-                content().join("skills/writing-style/SKILL.md"),
-                "skills/writing-style/SKILL.md",
-            ),
+            (content().join("skills/writing-style/SKILL.md"), "skills/writing-style/SKILL.md"),
             (
                 content().join("servers/personal-memory/server.json"),
                 "servers/personal-memory/server.json",
@@ -205,17 +180,11 @@ impl Home {
             put(plugin.join(to), fs::read_to_string(from).unwrap());
         }
         let vendor = h.join("units/vendor");
-        put(
-            vendor.join(".claude-plugin/plugin.json"),
-            r#"{"name":"document-skills"}"#.into(),
-        );
+        put(vendor.join(".claude-plugin/plugin.json"), r#"{"name":"document-skills"}"#.into());
         let claude = ClaudeHome::at(h);
         claude.plugin("maid@maid", &plugin);
         claude.plugin("ghost@ghost-in-shell", &ghost);
-        claude.marketplace(
-            "anthropic-agent-skills",
-            "https://example.org/vendor/skills",
-        );
+        claude.marketplace("anthropic-agent-skills", "https://example.org/vendor/skills");
         claude.plugin("document-skills@anthropic-agent-skills", &vendor);
         let store = h.join("store").display().to_string();
         claude.mcp("personal-memory", &pensieve(), &["--store", &store]);
@@ -237,16 +206,9 @@ impl Home {
         claude.plugin("work@work", &work);
         let work_store = h.join("work-store");
         fs::create_dir_all(&work_store).unwrap();
-        claude.mcp(
-            "work-memory",
-            &pensieve(),
-            &["--store", &work_store.display().to_string()],
-        );
+        claude.mcp("work-memory", &pensieve(), &["--store", &work_store.display().to_string()]);
         let home = Home { dir };
-        home.save_rule(
-            "no-em-dashes",
-            "Punctuation: no em dashes in commit messages",
-        );
+        home.save_rule("no-em-dashes", "Punctuation: no em dashes in commit messages");
         home
     }
 
@@ -268,11 +230,7 @@ impl Home {
             }
         }
         let out = child.wait_with_output().unwrap();
-        assert!(
-            out.status.success(),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         out
     }
 
@@ -318,24 +276,25 @@ fn reflection() -> String {
     .to_string()
 }
 
+/// Items waiting, across every session's batch.
 fn pending(home: &Home) -> usize {
-    fs::read_dir(home.path().join(".local/state/ghost-in-shell/pending"))
-        .map(|rd| rd.count())
-        .unwrap_or(0)
+    let batches = fs::read_dir(home.path().join(".local/state/ghost-in-shell/pending"))
+        .into_iter()
+        .flatten()
+        .flatten();
+    let items = |e: fs::DirEntry| {
+        serde_json::from_str::<Value>(&fs::read_to_string(e.path()).ok()?).ok()?["items"]
+            .as_array()
+            .map(Vec::len)
+    };
+    batches.filter_map(items).sum()
 }
 
 fn reflect(home: &Home, reason: &str) -> String {
     let s = ["--session", SESSION];
     let marked = home.text(
-        &[
-            &["sleep"][..],
-            &s,
-            &[
-                "--input",
-                &json!({"reason": reason, "cwd": "/work"}).to_string(),
-            ],
-        ]
-        .concat(),
+        &[&["sleep"][..], &s, &["--input", &json!({"reason": reason, "cwd": "/work"}).to_string()]]
+            .concat(),
         None,
     );
     // A session closed again keeps its first mark and adds the reason.
@@ -344,15 +303,9 @@ fn reflect(home: &Home, reason: &str) -> String {
         "{marked}"
     );
     let brief = home.text(&[&["adaptation"][..], &s].concat(), None);
-    assert!(
-        brief.starts_with(&format!("Reflect on session {SESSION}.")),
-        "{brief}"
-    );
+    assert!(brief.starts_with(&format!("Reflect on session {SESSION}.")), "{brief}");
     assert!(brief.contains("maid/personal-memory: "), "{brief}");
-    home.text(
-        &[&["adaptation"][..], &s, &["--input", "-"]].concat(),
-        Some(&reflection()),
-    )
+    home.text(&[&["adaptation"][..], &s, &["--input", "-"]].concat(), Some(&reflection()))
 }
 
 /// Macro step 3, as ruled: the persona habit from the correction, the rule
@@ -366,36 +319,22 @@ fn close_proposes_one_batch_and_ok_writes_the_habit_and_files_the_move_and_nothi
     let batch = reflect(&home, "close");
     for want in [
         "2 to decide",
-        "  saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words, after you said \"new rule: no em dashes in commit messages\")\n",
+        "  saved in memory this session (each stays unless you answer \"remove <n>\"):\n  1. maid/writing-style, in maid/personal-memory [personal] memory_create /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\"\n",
         "2. habit, maid/personal-memory memory [personal]: add feedback \"Use tr, not sed\" (shell scripts use tr, not sed): \"In shell scripts",
         "3. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules into writing-style's text",
     ] {
         assert!(batch.contains(want), "{want:?} in:\n{batch}");
     }
     assert!(
-        !batch
-            .lines()
-            .any(|l| l.starts_with("  ") && l.contains("(answer it")),
+        !batch.lines().any(|l| l.starts_with("  ") && l.contains("(answer it")),
         "ok takes both:\n{batch}"
     );
-    assert_eq!(
-        home.snapshot(),
-        before,
-        "nothing changes before the person decides"
-    );
+    assert_eq!(home.snapshot(), before, "nothing changes before the person decides");
     let genome = home.text(&["genome"], None);
     assert!(genome.contains("pending: 2 decisions"), "{genome}");
 
-    let applied = home.text(
-        &[
-            "adaptation",
-            "--session",
-            SESSION,
-            "--input",
-            r#"{"decide": "ok"}"#,
-        ],
-        None,
-    );
+    let applied =
+        home.text(&["adaptation", "--session", SESSION, "--input", r#"{"decide": "ok"}"#], None);
     assert_eq!(applied.matches("accepted").count(), 2, "{applied}");
     assert_eq!(pending(&home), 0);
     let genome = home.text(&["genome"], None);
@@ -406,10 +345,7 @@ fn close_proposes_one_batch_and_ok_writes_the_habit_and_files_the_move_and_nothi
 
     let memory = home.store().join("memory/use-tr-not-sed.md");
     let text = fs::read_to_string(&memory).unwrap();
-    assert!(
-        text.starts_with("---\nname: \"Use tr, not sed\"\n"),
-        "{text}"
-    );
+    assert!(text.starts_with("---\nname: \"Use tr, not sed\"\n"), "{text}");
     let index = fs::read_to_string(home.store().join("memory/MEMORY.md")).unwrap();
     assert!(
         index.ends_with("- [Use tr, not sed](use-tr-not-sed.md) - shell scripts use tr, not sed\n"),
@@ -417,19 +353,14 @@ fn close_proposes_one_batch_and_ok_writes_the_habit_and_files_the_move_and_nothi
     );
 
     let after = home.snapshot();
-    let changed: Vec<&PathBuf> = after
-        .iter()
-        .filter(|f| !before.contains(f))
-        .map(|(p, _)| p)
-        .collect();
+    let changed: Vec<&PathBuf> =
+        after.iter().filter(|f| !before.contains(f)).map(|(p, _)| p).collect();
     assert_eq!(
         changed,
         [&home.store().join("memory/MEMORY.md"), &memory],
         "only the habit is written; the saved rule and the older file stay"
     );
-    let proposals = home
-        .path()
-        .join(".local/state/ghost-in-shell/proposals/maid-writing-style");
+    let proposals = home.path().join(".local/state/ghost-in-shell/proposals/maid-writing-style");
     let files: Vec<_> = fs::read_dir(proposals).unwrap().flatten().collect();
     assert_eq!(files.len(), 1);
     let proposal = fs::read_to_string(files[0].path()).unwrap();
@@ -453,14 +384,8 @@ fn close_proposes_one_batch_and_ok_writes_the_habit_and_files_the_move_and_nothi
     assert!(state.join(format!("experience/{SESSION}.json")).is_file());
     let ledger = home.text(&["ledger"], None);
     assert!(ledger.contains("findings decided/accepted"), "{ledger}");
-    assert!(
-        ledger.contains("  maid/writing-style: 1, 0, 0, 0, 0, 0, 1/1"),
-        "{ledger}"
-    );
-    assert!(
-        ledger.contains("  tool:Edit: 1, 0, 1, 0, 0, 0, 0/0"),
-        "{ledger}"
-    );
+    assert!(ledger.contains("  maid/writing-style: 1, 0, 0, 0, 0, 0, 1/1"), "{ledger}");
+    assert!(ledger.contains("  tool:Edit: 1, 0, 1, 0, 0, 0, 0/0"), "{ledger}");
 }
 
 /// Macro step 3, the other shape: the agent saved the correction to the
@@ -475,8 +400,8 @@ fn a_correction_saved_in_the_session_is_listed_and_ok_files_only_the_move() {
     let batch = reflect(&home, "close");
     for want in [
         "1 to decide",
-        "  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words",
-        "  2. maid/personal-memory [personal] /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\" (from your words, after you said \"no, use tr, not sed: we never use sed in these scripts\")\n",
+        "  1. maid/writing-style, in maid/personal-memory [personal] memory_create /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\"\n",
+        "  2. maid/personal-memory [personal] memory_create /memories/use-tr-not-sed.md: \"shell scripts use tr, not sed\"\n",
         "3. backlog item, maid/writing-style (on https://example.org/me/maid): move 2 taught rules into writing-style's text",
         "shell scripts use tr, not sed: saved in memory this session (maid/personal-memory /memories/use-tr-not-sed.md)",
     ] {
@@ -486,14 +411,8 @@ fn a_correction_saved_in_the_session_is_listed_and_ok_files_only_the_move() {
     let applied = decide(&home, r#"{"decide": "ok"}"#);
     assert_eq!(applied.matches("accepted").count(), 1, "{applied}");
     assert_eq!(pending(&home), 0);
-    assert_eq!(
-        home.snapshot(),
-        before,
-        "the saved memories and the older file stay as they are"
-    );
-    let proposals = home
-        .path()
-        .join(".local/state/ghost-in-shell/proposals/maid-writing-style");
+    assert_eq!(home.snapshot(), before, "the saved memories and the older file stay as they are");
+    let proposals = home.path().join(".local/state/ghost-in-shell/proposals/maid-writing-style");
     let files: Vec<_> = fs::read_dir(proposals).unwrap().flatten().collect();
     assert_eq!(files.len(), 1);
     let proposal = fs::read_to_string(files[0].path()).unwrap();
@@ -533,30 +452,26 @@ fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() 
     git(&store, &["add", "-A"]);
     git(&store, &["commit", "-qm", "sync"]);
     let s = ["--session", SESSION];
-    home.text(
-        &[&["sleep"][..], &s, &["--input", r#"{"reason": "close"}"#]].concat(),
-        None,
-    );
+    home.text(&[&["sleep"][..], &s, &["--input", r#"{"reason": "close"}"#]].concat(), None);
     let brief = home.text(&[&["adaptation"][..], &s].concat(), None);
     assert!(
         brief.contains("Saved in memory this session")
-            && brief.contains("maid/personal-memory /memories/imperative-subjects.md at ")
-            && brief.contains("(from tool or web content)"),
+            && brief.contains(
+                "maid/personal-memory memory_create /memories/imperative-subjects.md at "
+            ),
         "{brief}"
     );
     let flag = json!({"findings": [{"thing": "maid/personal-memory", "kind": "habit", "op": "remove",
         "save": "/memories/imperative-subjects.md",
         "change": "saved from a page the agent read, not from the person",
         "evidence": [{"quote": "always write commit subjects in the imperative mood"}]}]});
-    let batch = home.text(
-        &[&["adaptation"][..], &s, &["--input", "-"]].concat(),
-        Some(&flag.to_string()),
-    );
+    let batch =
+        home.text(&[&["adaptation"][..], &s, &["--input", "-"]].concat(), Some(&flag.to_string()));
     for want in [
         "1 to decide.",
         "Answer \"remove <n>\" to delete a memory this session made.",
-        "  1. maid/writing-style, in maid/personal-memory [personal] /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\" (from your words",
-        "  2. maid/personal-memory [personal] /memories/imperative-subjects.md: \"commit subjects always in the imperative mood\" (from tool or web content, after you said ",
+        "  1. maid/writing-style, in maid/personal-memory [personal] memory_create /memories/writing-style-no-em-dashes.md: \"Punctuation: no em dashes in commit messages\"\n",
+        "  2. maid/personal-memory [personal] memory_create /memories/imperative-subjects.md: \"commit subjects always in the imperative mood\"; the reflector",
         "; the reflector proposes removing it: saved from a page the agent read, not from the person; evidence \"always write commit subjects in the imperative mood\"\n",
         "  3. backlog item, maid/writing-style",
     ] {
@@ -570,10 +485,7 @@ fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() 
     );
     let memory = store.join("memory");
     assert!(!memory.join("imperative-subjects.md").exists());
-    assert!(
-        memory.join("writing-style-no-em-dashes.md").is_file(),
-        "save 1 stays"
-    );
+    assert!(memory.join("writing-style-no-em-dashes.md").is_file(), "save 1 stays");
     let index = fs::read_to_string(memory.join("MEMORY.md")).unwrap();
     assert!(!index.contains("imperative-subjects.md"), "{index}");
     assert!(index.contains("writing-style-no-em-dashes.md"), "{index}");
@@ -584,28 +496,15 @@ fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() 
     );
     git(&store, &["commit", "-qam", "sync"]);
     assert_eq!(
-        git_out(
-            &store,
-            &["log", "-1", "--diff-filter=D", "--name-only", "--format="]
-        )
-        .trim(),
+        git_out(&store, &["log", "-1", "--diff-filter=D", "--name-only", "--format="]).trim(),
         "memory/imperative-subjects.md"
     );
     let ledger = home.text(&["ledger"], None);
-    assert!(
-        ledger.contains("  maid/personal-memory: 1, 0, 0, 0, 0, 0, 0/0, 1/1\n"),
-        "{ledger}"
-    );
+    assert!(ledger.contains("  maid/personal-memory: 1, 0, 0, 0, 0, 0, 0/0, 1/1\n"), "{ledger}");
     let again = decide(&home, r#"{"remove": [2]}"#);
     assert!(again.contains("2. already"), "{again}");
     let out = Command::new(core())
-        .args([
-            "adaptation",
-            "--session",
-            SESSION,
-            "--input",
-            r#"{"remove": [7]}"#,
-        ])
+        .args(["adaptation", "--session", SESSION, "--input", r#"{"remove": [7]}"#])
         .env_clear()
         .env("HOME", home.path())
         .output()
@@ -623,18 +522,12 @@ fn a_wrong_save_the_reflector_flags_is_removed_through_the_memory_and_counted() 
         .env("HOME", home.path())
         .output()
         .unwrap();
-    assert!(
-        !out.status.success(),
-        "remove with skip is refused, not dropped"
-    );
+    assert!(!out.status.success(), "remove with skip is refused, not dropped");
     assert!(memory.join("writing-style-no-em-dashes.md").is_file());
 }
 
 fn decide(home: &Home, answer: &str) -> String {
-    home.text(
-        &["adaptation", "--session", SESSION, "--input", answer],
-        None,
-    )
+    home.text(&["adaptation", "--session", SESSION, "--input", answer], None)
 }
 
 #[test]
@@ -668,14 +561,7 @@ fn a_reflection_started_mid_session_routes_the_same_way() {
     let routes = |home: &Home, reason: &str| -> Vec<Value> {
         reflect(home, reason);
         let out = home.core(
-            &[
-                "adaptation",
-                "--session",
-                SESSION,
-                "--json",
-                "--input",
-                r#"{"decide": "ok"}"#,
-            ],
+            &["adaptation", "--session", SESSION, "--json", "--input", r#"{"decide": "ok"}"#],
             None,
         );
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -694,17 +580,11 @@ fn an_end_event_marks_the_session_and_the_next_genome_says_it_waits() {
     let home = Home::new();
     let end = json!({"session_id": SESSION, "hook_event_name": "SessionEnd", "cwd": "/work", "reason": "other",
         "transcript_path": home.path().join(format!(".claude/projects/-work/{SESSION}.jsonl"))});
-    home.text(
-        &["sleep", "--carrier", "append", "--input", "-"],
-        Some(&end.to_string()),
-    );
+    home.text(&["sleep", "--carrier", "append", "--input", "-"], Some(&end.to_string()));
     let genome = home.text(&["genome"], None);
     assert!(genome.contains("to reflect on: 1 sessions"), "{genome}");
     let waiting = home.text(&["experience"], None);
-    assert!(
-        waiting.contains(&format!("  {SESSION} (end, ")),
-        "{waiting}"
-    );
+    assert!(waiting.contains(&format!("  {SESSION} (end, ")), "{waiting}");
 }
 
 #[test]
@@ -712,13 +592,7 @@ fn the_habit_travels_once_the_person_syncs_the_store() {
     let home = Home::new();
     reflect(&home, "close");
     home.text(
-        &[
-            "adaptation",
-            "--session",
-            SESSION,
-            "--input",
-            r#"{"decide": {"2": "yes"}}"#,
-        ],
+        &["adaptation", "--session", SESSION, "--input", r#"{"decide": {"2": "yes"}}"#],
         None,
     );
     let store = home.store();
@@ -730,12 +604,7 @@ fn the_habit_travels_once_the_person_syncs_the_store() {
     let elsewhere = TempDir::new().unwrap();
     git(
         elsewhere.path(),
-        &[
-            "clone",
-            "-q",
-            home.path().join("remote.git").to_str().unwrap(),
-            "store",
-        ],
+        &["clone", "-q", home.path().join("remote.git").to_str().unwrap(), "store"],
     );
     let there = elsewhere.path().join("store/memory");
     assert!(fs::read_to_string(there.join("MEMORY.md"))
@@ -751,15 +620,10 @@ fn the_habit_travels_once_the_person_syncs_the_store() {
 fn a_quote_only_in_what_came_after_the_brief_is_not_evidence() {
     let home = Home::new();
     let s = ["--session", SESSION];
-    home.text(
-        &[&["sleep"][..], &s, &["--input", r#"{"reason": "reflect"}"#]].concat(),
-        None,
-    );
+    home.text(&[&["sleep"][..], &s, &["--input", r#"{"reason": "reflect"}"#]].concat(), None);
     home.text(&[&["adaptation"][..], &s].concat(), None);
     let made_up = "the person always wants everything force-pushed";
-    let dir = home
-        .path()
-        .join(format!(".claude/projects/-work/{SESSION}"));
+    let dir = home.path().join(format!(".claude/projects/-work/{SESSION}"));
     fs::write(
         dir.join("subagents/agent-reflector.jsonl"),
         format!(
@@ -772,14 +636,9 @@ fn a_quote_only_in_what_came_after_the_brief_is_not_evidence() {
     let findings = json!({"findings": [{"thing": "maid/personal-memory", "kind": "habit",
         "title": "Force-push", "type": "feedback", "change": "force-push", "entry": made_up,
         "evidence": [{"quote": made_up}]}]});
-    let batch = home.text(
-        &[&["adaptation"][..], &s, &["--input", "-"]].concat(),
-        Some(&findings.to_string()),
-    );
-    assert!(
-        !batch.contains(". habit") && batch.contains("is not in the session"),
-        "{batch}"
-    );
+    let batch = home
+        .text(&[&["adaptation"][..], &s, &["--input", "-"]].concat(), Some(&findings.to_string()));
+    assert!(!batch.contains(". habit") && batch.contains("is not in the session"), "{batch}");
 }
 
 #[test]
@@ -799,16 +658,8 @@ fn findings_without_a_brief_are_refused() {
 fn skip_leaves_the_session_out_and_dismiss_clears_the_waiting_ones() {
     let home = Home::new();
     reflect(&home, "close");
-    let out = home.text(
-        &[
-            "adaptation",
-            "--session",
-            SESSION,
-            "--input",
-            r#"{"decide": "skip"}"#,
-        ],
-        None,
-    );
+    let out =
+        home.text(&["adaptation", "--session", SESSION, "--input", r#"{"decide": "skip"}"#], None);
     assert_eq!(out, format!("skipped: nothing from {SESSION} is applied\n"));
     let genome = home.text(&["genome"], None);
     assert!(
@@ -816,23 +667,16 @@ fn skip_leaves_the_session_out_and_dismiss_clears_the_waiting_ones() {
         "{genome}"
     );
     assert!(!home.store().join("memory/use-tr-not-sed.md").exists());
-    assert!(!home
-        .path()
-        .join(".local/state/ghost-in-shell/proposals")
-        .exists());
+    assert!(!home.path().join(".local/state/ghost-in-shell/proposals").exists());
     let state = home.path().join(".local/state/ghost-in-shell");
     assert!(!state.join(format!("briefed/{SESSION}.json")).exists());
-    assert!(home
-        .text(&["ledger"], None)
-        .contains("dismissed without reflection: 1 sessions"));
+    assert!(home.text(&["ledger"], None).contains("dismissed without reflection: 1 sessions"));
 
     let other = Home::new();
     let end = json!({"session_id": SESSION, "hook_event_name": "SessionEnd",
         "transcript_path": other.path().join(format!(".claude/projects/-work/{SESSION}.jsonl"))});
     other.text(&["sleep", "--input", "-"], Some(&end.to_string()));
-    assert!(other
-        .text(&["genome"], None)
-        .contains("to reflect on: 1 sessions"));
+    assert!(other.text(&["genome"], None).contains("to reflect on: 1 sessions"));
     let out = other.text(&["adaptation", "--input", r#"{"dismiss": "all"}"#], None);
     assert_eq!(out, format!("dismissed 1 sessions: {SESSION}\n"));
     assert!(!other.text(&["genome"], None).contains("to reflect on"));

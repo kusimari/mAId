@@ -39,9 +39,9 @@ pub fn expression(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
     let ghost = ctx.ghost(here.cwd.as_deref())?;
     let prompt = call.prompt.as_deref().unwrap_or_default();
     let told = |id: &str| match (call.session.as_deref(), call.carrier, call.reset) {
-        (Some(s), Carrier::Append, false) => Record::new(ctx.config.delivery())
-            .sent_any(s, id)
-            .unwrap_or(false),
+        (Some(s), Carrier::Append, false) => {
+            Record::new(ctx.config.delivery()).sent_any(s, id).unwrap_or(false)
+        }
         _ => false,
     };
     let essentials = Essentials::of(&ghost, &here, prompt, &told);
@@ -58,10 +58,8 @@ pub fn expression(ctx: &Infusion, call: &Call) -> Result<Vec<Item>> {
 /// Control characters other than newlines and tabs are dropped, since the
 /// text comes from files the work owns and goes into a model's context.
 pub(crate) fn clip(text: &str, max: usize) -> String {
-    let clean: String = text
-        .chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect();
+    let clean: String =
+        text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
     if clean.len() <= max {
         return clean;
     }
@@ -129,17 +127,10 @@ pub(crate) mod tests {
     fn said(c: &Infusion, carrier: Carrier, prompt: &str) -> Vec<String> {
         let call = Call {
             prompt: Some(prompt.into()),
-            at: Where {
-                cwd: Some("/".into()),
-                ..Where::default()
-            },
+            at: Where { cwd: Some("/".into()), ..Where::default() },
             ..call(Some("s"), carrier, false)
         };
-        expression(c, &call)
-            .unwrap()
-            .into_iter()
-            .map(|i| i.id)
-            .collect()
+        expression(c, &call).unwrap().into_iter().map(|i| i.id).collect()
     }
     #[test]
     fn with_no_parts_every_entry_point_answers_nothing() {
@@ -163,30 +154,17 @@ pub(crate) mod tests {
             "- [Deploy steps](deploy.md) - how a release is deployed\n",
         );
         let first = said(&c, Carrier::Append, "deploy the release");
-        assert_eq!(
-            first[0], "fit.home.deployer",
-            "one persona: nothing to restate"
-        );
+        assert_eq!(first[0], "fit.home.deployer", "one persona: nothing to restate");
         assert_eq!(first[1], candidate::FRAMING, "{first:?}");
         assert!(first[2].starts_with("recall."), "{first:?}");
         assert_eq!(first.len(), 3);
-        assert!(
-            said(&c, Carrier::Append, "deploy the release").is_empty(),
-            "nothing changed"
-        );
+        assert!(said(&c, Carrier::Append, "deploy the release").is_empty(), "nothing changed");
         assert_eq!(
-            said(
-                &c,
-                Carrier::Append,
-                "deploy the release, then draft an email"
-            ),
+            said(&c, Carrier::Append, "deploy the release, then draft an email"),
             ["fit.home.writer"],
             "only the new fit"
         );
-        assert!(
-            said(&c, Carrier::Append, "hello").is_empty(),
-            "nothing fits: nothing"
-        );
+        assert!(said(&c, Carrier::Append, "hello").is_empty(), "nothing fits: nothing");
         assert_eq!(said(&c, Carrier::Transient, "deploy the release").len(), 3);
         assert_eq!(said(&c, Carrier::OnDemand, "deploy the release").len(), 3);
     }
@@ -194,32 +172,13 @@ pub(crate) mod tests {
     fn a_fit_carries_its_rules_section_and_the_same_rules_from_two_parts_are_sent_once() {
         let dir = TempDir::new().unwrap();
         let c = ctx(dir.path());
-        turn_part(
-            dir.path(),
-            "a",
-            "personal",
-            &[("deployer", "deploy", "ALWAYS TAG FIRST")],
-            "",
-        );
-        turn_part(
-            dir.path(),
-            "b",
-            "personal",
-            &[("deployer", "deploy", "ALWAYS TAG FIRST")],
-            "",
-        );
-        let call = Call {
-            prompt: Some("deploy".into()),
-            ..call(None, Carrier::Transient, false)
-        };
+        turn_part(dir.path(), "a", "personal", &[("deployer", "deploy", "ALWAYS TAG FIRST")], "");
+        turn_part(dir.path(), "b", "personal", &[("deployer", "deploy", "ALWAYS TAG FIRST")], "");
+        let call = Call { prompt: Some("deploy".into()), ..call(None, Carrier::Transient, false) };
         let items = expression(&c, &call).unwrap();
         let fits: Vec<&Item> = items.iter().filter(|i| i.id.starts_with("fit.")).collect();
         assert_eq!(fits.len(), 1, "{items:?}");
-        assert!(
-            fits[0].text.contains("## Rules\n\nALWAYS TAG FIRST"),
-            "{}",
-            fits[0].text
-        );
+        assert!(fits[0].text.contains("## Rules\n\nALWAYS TAG FIRST"), "{}", fits[0].text);
         assert!(!fits[0].text.contains("not sent"));
     }
     #[test]
@@ -239,10 +198,7 @@ pub(crate) mod tests {
         Fixture::new(dir.path()).skill_with("home", "kit", "  ghost-in-shell.contract: \"1\"\n  ghost-in-shell.scope: turn\n  ghost-in-shell.job: specs\n  ghost-in-shell.signals.files: specs/feature/*.md\n  ghost-in-shell.record: specs/feature/*.md#handoff\n");
         let at = |cwd: &Path| Call {
             prompt: Some("go on".into()),
-            at: Where {
-                cwd: Some(cwd.into()),
-                ..Where::default()
-            },
+            at: Where { cwd: Some(cwd.into()), ..Where::default() },
             ..call(Some("s"), Carrier::Append, false)
         };
         let alone = expression(&c, &at(&repo)).unwrap();
@@ -251,19 +207,12 @@ pub(crate) mod tests {
             !alone.iter().any(|i| i.text.contains("acting through")),
             "one persona: the genome said it"
         );
-        assert!(
-            alone[0].text.contains("goal: Feature: hooks"),
-            "{}",
-            alone[0].text
-        );
+        assert!(alone[0].text.contains("goal: Feature: hooks"), "{}", alone[0].text);
         part(dir.path(), "job", "work");
         let c = ctx(dir.path());
         let at = |cwd: &Path| Call {
             prompt: Some("go on".into()),
-            at: Where {
-                cwd: Some(cwd.into()),
-                ..Where::default()
-            },
+            at: Where { cwd: Some(cwd.into()), ..Where::default() },
             ..call(Some("t"), Carrier::Append, false)
         };
         let items = expression(&c, &at(&repo)).unwrap();
@@ -274,31 +223,19 @@ pub(crate) mod tests {
             "two personas, this location points at one: {text}"
         );
         let text = &items[1].text;
-        assert!(
-            text.contains("goal: Feature: hooks\n  state: dev\n  next: review"),
-            "{text}"
-        );
+        assert!(text.contains("goal: Feature: hooks\n  state: dev\n  next: review"), "{text}");
         assert!(expression(&c, &at(&repo)).unwrap().is_empty());
-        let left: Vec<String> = expression(&c, &at(dir.path()))
-            .unwrap()
-            .into_iter()
-            .map(|i| i.text)
-            .collect();
+        let left: Vec<String> =
+            expression(&c, &at(dir.path())).unwrap().into_iter().map(|i| i.text).collect();
         assert_eq!(
             left,
-            [
-                "[ghost-in-shell] persona: none known here\n",
-                "[ghost-in-shell] record: none here\n"
-            ],
+            ["[ghost-in-shell] persona: none known here\n", "[ghost-in-shell] record: none here\n"],
             "leaving the location is said once"
         );
         assert!(expression(&c, &at(dir.path())).unwrap().is_empty());
         let fresh = Call {
             prompt: Some("go on".into()),
-            at: Where {
-                cwd: Some(dir.path().into()),
-                ..Where::default()
-            },
+            at: Where { cwd: Some(dir.path().into()), ..Where::default() },
             ..call(Some("fresh"), Carrier::Append, false)
         };
         assert!(
@@ -318,10 +255,7 @@ pub(crate) mod tests {
         let at = |cwd: &Path, prompt: &str| {
             let call = Call {
                 prompt: Some(prompt.into()),
-                at: Where {
-                    cwd: Some(cwd.into()),
-                    ..Where::default()
-                },
+                at: Where { cwd: Some(cwd.into()), ..Where::default() },
                 ..call(Some("s"), Carrier::Append, false)
             };
             expression(&c, &call).unwrap()
@@ -329,10 +263,7 @@ pub(crate) mod tests {
         let first = at(&garden, "what goes in the beds");
         assert_eq!(first[0].id, "reinforce.persona", "{first:?}");
         assert!(first[0].text.contains("acting through personal"));
-        assert!(
-            !first.iter().any(|i| i.text.contains("record:")),
-            "{first:?}"
-        );
+        assert!(!first.iter().any(|i| i.text.contains("record:")), "{first:?}");
         assert!(
             at(&garden, "what goes in the beds").is_empty(),
             "a second prompt with nothing changed gets nothing"
@@ -351,26 +282,17 @@ pub(crate) mod tests {
                 (format!("big{i}"), format!("deploy{i}"), rule)
             })
             .collect();
-        let spec: Vec<(&str, &str, &str)> = skills
-            .iter()
-            .map(|(n, j, r)| (n.as_str(), j.as_str(), r.as_str()))
-            .collect();
+        let spec: Vec<(&str, &str, &str)> =
+            skills.iter().map(|(n, j, r)| (n.as_str(), j.as_str(), r.as_str())).collect();
         turn_part(dir.path(), "home", "personal", &spec, "");
         let one = |prompt: &str| {
-            let call = Call {
-                prompt: Some(prompt.into()),
-                ..call(Some("s"), Carrier::Append, false)
-            };
+            let call =
+                Call { prompt: Some(prompt.into()), ..call(Some("s"), Carrier::Append, false) };
             expression(&c, &call).unwrap()
         };
         let first = one("deploy0 deploy1 deploy2");
         for i in &first {
-            assert!(
-                i.text.len() <= RULES_BYTES + 200,
-                "{} is {} bytes",
-                i.id,
-                i.text.len()
-            );
+            assert!(i.text.len() <= RULES_BYTES + 200, "{} is {} bytes", i.id, i.text.len());
             assert!(i.text.lines().count() <= RULES_LINES + 2, "{}", i.id);
         }
         assert!(first.iter().map(|i| i.text.len()).sum::<usize>() <= TURN_BYTES);
@@ -379,29 +301,16 @@ pub(crate) mod tests {
         assert!(second.is_empty(), "already sent: nothing");
         let third = one("deploy3 deploy4 deploy0");
         let ids: Vec<&str> = third.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            ["fit.home.big3", "fit.home.big4"],
-            "what was sent takes no budget"
-        );
+        assert_eq!(ids, ["fit.home.big3", "fit.home.big4"], "what was sent takes no budget");
     }
     #[test]
     fn the_budget_leaves_out_what_the_session_holds_before_it_trims() {
         let dir = TempDir::new().unwrap();
         let c = ctx(dir.path());
-        let item = |id: &str| Item {
-            id: id.into(),
-            text: "x".repeat(60),
-            data: Value::Null,
-        };
+        let item = |id: &str| Item { id: id.into(), text: "x".repeat(60), data: Value::Null };
         let append = call(Some("s"), Carrier::Append, false);
         let deliver_within = |items: Vec<Item>| {
-            claim(
-                &c,
-                &append,
-                within(unheld(&c, &append, items).unwrap(), 100),
-            )
-            .unwrap()
+            claim(&c, &append, within(unheld(&c, &append, items).unwrap(), 100)).unwrap()
         };
         let sent = deliver_within(vec![item("a")]);
         assert_eq!(sent.len(), 1);
@@ -443,21 +352,11 @@ pub(crate) mod tests {
             ],
             "",
         );
-        let call = Call {
-            prompt: Some("deploy".into()),
-            ..call(None, Carrier::Transient, false)
-        };
+        let call = Call { prompt: Some("deploy".into()), ..call(None, Carrier::Transient, false) };
         let items = expression(&c, &call).unwrap();
-        let near: Vec<&str> = items
-            .iter()
-            .filter(|i| i.id.starts_with("near."))
-            .map(|i| i.text.as_str())
-            .collect();
-        assert_eq!(
-            near,
-            ["- may apply: two (two work)\n"],
-            "the cap keeps name order"
-        );
+        let near: Vec<&str> =
+            items.iter().filter(|i| i.id.starts_with("near.")).map(|i| i.text.as_str()).collect();
+        assert_eq!(near, ["- may apply: two (two work)\n"], "the cap keeps name order");
     }
 
     #[test]
@@ -468,29 +367,13 @@ pub(crate) mod tests {
             dir.path(),
             "a",
             "personal",
-            &[
-                ("one", "deploy", "SAME"),
-                ("two", "deploy", "TWO"),
-                ("three", "deploy", "THREE"),
-            ],
+            &[("one", "deploy", "SAME"), ("two", "deploy", "TWO"), ("three", "deploy", "THREE")],
             "",
         );
-        turn_part(
-            dir.path(),
-            "b",
-            "personal",
-            &[("one", "deploy", "SAME")],
-            "",
-        );
-        let call = Call {
-            prompt: Some("deploy".into()),
-            ..call(None, Carrier::Transient, false)
-        };
-        let fits = expression(&c, &call)
-            .unwrap()
-            .into_iter()
-            .filter(|i| i.id.starts_with("fit."))
-            .count();
+        turn_part(dir.path(), "b", "personal", &[("one", "deploy", "SAME")], "");
+        let call = Call { prompt: Some("deploy".into()), ..call(None, Carrier::Transient, false) };
+        let fits =
+            expression(&c, &call).unwrap().into_iter().filter(|i| i.id.starts_with("fit.")).count();
         assert_eq!(fits, 3);
     }
 }

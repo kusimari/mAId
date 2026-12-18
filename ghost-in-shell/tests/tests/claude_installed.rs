@@ -69,18 +69,12 @@ fn serve(conn: TcpStream, log: &Log) {
         r.read_exact(&mut body).unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         let (ctype, data) = answer(&path, &body);
-        log.lock()
-            .unwrap()
-            .push(json!({"path": path, "body": body}));
+        log.lock().unwrap().push(json!({"path": path, "body": body}));
         let head = format!(
             "HTTP/1.1 200 OK\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\n\r\n",
             data.len()
         );
-        if out
-            .write_all(head.as_bytes())
-            .and_then(|_| out.write_all(&data))
-            .is_err()
-        {
+        if out.write_all(head.as_bytes()).and_then(|_| out.write_all(&data)).is_err() {
             return;
         }
     }
@@ -112,10 +106,7 @@ fn answer(path: &str, body: &Value) -> (&'static str, Vec<u8>) {
         "content_block_delta",
         json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "stub reply"}}),
     );
-    ev(
-        "content_block_stop",
-        json!({"type": "content_block_stop", "index": 0}),
-    );
+    ev("content_block_stop", json!({"type": "content_block_stop", "index": 0}));
     ev(
         "message_delta",
         json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null},
@@ -171,11 +162,7 @@ fn session(claude: &Path, home: &Path, work: &Path, url: &str, extra: &[&str]) -
     let m = json!({"type": "user", "message": {"role": "user", "content": "hello there"}});
     writeln!(child.stdin.take().unwrap(), "{m}").unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "claude: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "claude: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -209,11 +196,7 @@ fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
     let bin = d.join("bin");
     fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink(&claude, bin.join("claude")).unwrap();
-    let path = format!(
-        "{}:{}",
-        bin.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     // The installs' CLI calls set only HOME: this would point them at real config.
     std::env::remove_var("CLAUDE_CONFIG_DIR");
@@ -229,22 +212,12 @@ fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
     plain::stage::plain(&content(), &plain_gen, &[]).unwrap();
     let plain_profile = state.join("profile");
     switch(&plain_profile, &plain_gen);
-    Plugins {
-        home: home.clone(),
-        claude: config.clone(),
-        profile: plain_profile,
-    }
-    .install(Some(Agent::Claude), false, false)
-    .unwrap();
+    Plugins { home: home.clone(), claude: config.clone(), profile: plain_profile }
+        .install(Some(Agent::Claude), false, false)
+        .unwrap();
     let (first, out) = run(&claude, &home, &work, &[]);
-    assert!(
-        !first.contains("personas:"),
-        "plain alone has no genome:\n{first}"
-    );
-    assert!(
-        !out.contains("plugin:ghost"),
-        "no ghost hook or server:\n{out}"
-    );
+    assert!(!first.contains("personas:"), "plain alone has no genome:\n{first}");
+    assert!(!out.contains("plugin:ghost"), "no ghost hook or server:\n{out}");
 
     // The ghost over it, generation alpha, placed by its own install step.
     let (a, b) = (d.join("store/ghost-a"), d.join("store/ghost-b"));
@@ -258,10 +231,7 @@ fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
         profile: profile.clone(),
         claude: config.clone(),
         records: d.join("records"),
-        config: ghost::config::Config {
-            state: d.join("ghost-state"),
-            candidates: true,
-        },
+        config: ghost::config::Config { state: d.join("ghost-state"), candidates: true },
         exe: PathBuf::from(core()),
         path: Some(path.clone().into()),
     };
@@ -280,17 +250,11 @@ fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
     // Off for every session, on again; off for one launch.
     shell_claude::switch::switch(&s.cli(), false, "user", &work).unwrap();
     let (first, _) = run(&claude, &home, &work, &[]);
-    assert!(
-        !first.contains("generation alpha"),
-        "off: no genome:\n{first}"
-    );
+    assert!(!first.contains("generation alpha"), "off: no genome:\n{first}");
     shell_claude::switch::switch(&s.cli(), true, "user", &work).unwrap();
     let off = r#"{"enabledPlugins":{"ghost@ghost-in-shell":false}}"#;
     let (first, _) = run(&claude, &home, &work, &["--settings", off]);
-    assert!(
-        !first.contains("generation alpha"),
-        "off for one launch:\n{first}"
-    );
+    assert!(!first.contains("generation alpha"), "off for one launch:\n{first}");
     let (first, _) = run(&claude, &home, &work, &[]);
     assert!(first.contains("generation alpha"), "on again:\n{first}");
 

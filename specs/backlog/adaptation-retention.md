@@ -4,7 +4,9 @@
 
 Give the core's adaptation state an end. Sleep marks under
 `<state>/sleep/`, capped experience bundles under `<state>/experience/`
-and `<state>/ledger.jsonl` only grow: every Claude Code session is marked
+and `<state>/ledger.jsonl` only grow, and so does each decided session's
+save journal under `<state>/journal/`, which keeps every memory write's
+input whole: every Claude Code session is marked
 when it ends, automated `claude -p` runs included, and a decided or
 dismissed session keeps its mark and its bundle. Prune decided marks and
 bundles past an age, and decide how long the ledger keeps per-session

@@ -66,11 +66,7 @@ pub fn derive(ghost: &Ghost, host: &Host) -> Vec<Row> {
     ghost
         .bring_ins
         .iter()
-        .map(|b| Row {
-            part: b.part.clone(),
-            name: b.name.clone(),
-            readiness: readiness(b, host),
-        })
+        .map(|b| Row { part: b.part.clone(), name: b.name.clone(), readiness: readiness(b, host) })
         .collect()
 }
 
@@ -131,10 +127,7 @@ pub fn find_on(path: Option<&OsStr>, program: &str) -> Option<PathBuf> {
     std::env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(program))
-        .find(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+        .find(|p| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
 #[cfg(test)]
@@ -153,12 +146,7 @@ mod tests {
             .as_object()
             .unwrap()
             .iter()
-            .map(|(k, v)| {
-                format!(
-                    "  ghost-in-shell.bind.{k}: \"value:{}\"\n",
-                    v.as_str().unwrap()
-                )
-            })
+            .map(|(k, v)| format!("  ghost-in-shell.bind.{k}: \"value:{}\"\n", v.as_str().unwrap()))
             .collect();
         let skill = dir.join("SKILL.md");
         fs::write(
@@ -178,10 +166,7 @@ mod tests {
             fs::write(bin.join("tool"), "").unwrap();
             fs::set_permissions(bin.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
         }
-        Host {
-            path: Some(bin.into_os_string()),
-            set: set.iter().map(|s| s.to_string()).collect(),
-        }
+        Host { path: Some(bin.into_os_string()), set: set.iter().map(|s| s.to_string()).collect() }
     }
 
     fn why(ghost: &Ghost, host: &Host) -> Vec<String> {
@@ -213,10 +198,7 @@ mod tests {
         let unset = one(dir.path(), json!({"store": store, "token": "env:TOKEN"}));
         assert_eq!(why(&unset, &host(dir.path(), true, &[])), ["TOKEN not set"]);
         let bound = one(dir.path(), json!({"store": store}));
-        let no_tool = Host {
-            path: Some(dir.path().join("empty").into_os_string()),
-            ..ok.clone()
-        };
+        let no_tool = Host { path: Some(dir.path().join("empty").into_os_string()), ..ok.clone() };
         assert_eq!(why(&bound, &no_tool), ["tool not on PATH"]);
     }
 
@@ -232,10 +214,7 @@ mod tests {
         let f = Fixture::new(dir.path());
         f.skill("a", "w", &skill);
         let ghost = Ghost::from(&f, None).unwrap();
-        assert_eq!(
-            readiness(&ghost.bring_ins[0], &Host::default()),
-            Readiness::Ready
-        );
+        assert_eq!(readiness(&ghost.bring_ins[0], &Host::default()), Readiness::Ready);
     }
 
     #[test]
@@ -285,20 +264,10 @@ mod tests {
         for path in ["", ":", &relative, &format!(":{relative}:")] {
             assert_eq!(find_on(Some(path.as_ref()), "tool"), None, "{path:?}");
         }
-        assert_eq!(
-            find_on(Some(dir.path().as_os_str()), "tool"),
-            Some(at.clone())
-        );
-        let named = format!(
-            "../{}/tool",
-            dir.path().file_name().unwrap().to_string_lossy()
-        );
+        assert_eq!(find_on(Some(dir.path().as_os_str()), "tool"), Some(at.clone()));
+        let named = format!("../{}/tool", dir.path().file_name().unwrap().to_string_lossy());
         for program in ["", "/bin/sh", named.as_str(), at.to_str().unwrap()] {
-            assert_eq!(
-                find_on(Some(dir.path().as_os_str()), program),
-                None,
-                "{program:?}"
-            );
+            assert_eq!(find_on(Some(dir.path().as_os_str()), program), None, "{program:?}");
         }
     }
 }

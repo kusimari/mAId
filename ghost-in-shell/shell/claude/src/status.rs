@@ -28,12 +28,8 @@ pub struct BringIns {
 pub fn bring_ins(claude: &ConfigDir, host: &Host) -> Result<BringIns> {
     let ghost = ghost::Ghost::from(&Claude::at(claude.clone()), None)
         .context("cannot read what Claude Code has")?;
-    let declared: BTreeSet<&str> = ghost
-        .personas
-        .iter()
-        .filter(|p| p.declared)
-        .map(|p| p.part.as_str())
-        .collect();
+    let declared: BTreeSet<&str> =
+        ghost.personas.iter().filter(|p| p.declared).map(|p| p.part.as_str()).collect();
     let lines = ghost
         .bring_ins
         .iter()
@@ -45,10 +41,7 @@ pub fn bring_ins(claude: &ConfigDir, host: &Host) -> Result<BringIns> {
             readiness: environment::readiness(b, host),
         })
         .collect();
-    Ok(BringIns {
-        lines,
-        not_understood: ghost.not_understood.clone(),
-    })
+    Ok(BringIns { lines, not_understood: ghost.not_understood.clone() })
 }
 
 impl fmt::Display for BringIns {
