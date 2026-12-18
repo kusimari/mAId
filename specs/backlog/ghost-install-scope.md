@@ -11,7 +11,7 @@ install".
 
 ## Why
 
-The ghost needs only Claude Code's zombie install. A person who ran `just install
+The ghost needs only Claude Code's zombie install. A person who ran `just zombie install
 claude`, or who keeps another agent on an older mAId on purpose, has
 every other agent rewritten by a ghost install they read as Claude-only.
 The final Macro run had to check by hand that the ghost would reuse zombie

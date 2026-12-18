@@ -11,7 +11,7 @@
 #   just zombie::verify-browser-mcp
 #
 # Preconditions (the test checks and tells you what's missing):
-#   - The capability is installed: `just install`.
+#   - The capability is installed: `just zombie install`.
 #   - Chrome is running with remote debugging enabled once via
 #     chrome://inspect/#remote-debugging (and you accept the
 #     attach prompt the first time).

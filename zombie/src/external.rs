@@ -34,7 +34,7 @@ impl Vendor {
     }
 }
 
-/// The vendor marketplaces `just install` brings in.
+/// The vendor marketplaces `just zombie install` brings in.
 pub const VENDORS: &[Vendor] = &[Vendor {
     marketplace: "anthropic-agent-skills",
     source: "https://github.com/anthropics/skills.git",

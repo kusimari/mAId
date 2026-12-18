@@ -84,7 +84,7 @@ KNOWN_AGENTS="claude kiro codex"
 validate_agent_filter() {
     local f="$1" a
     [[ -z "$f" ]] && return 0
-    # agy gets skills but has no MCP registration here; `just install agy`
+    # agy gets skills but has no MCP registration here; `just zombie install agy`
     # passes it through, so it is a skip, not a usage error.
     [[ "$f" == agy ]] && { skip "agy (no browser MCP registration for agy)"; exit 0; }
     for a in $KNOWN_AGENTS; do [[ "$f" == "$a" ]] && return 0; done
@@ -333,7 +333,7 @@ cmd_install() {
     validate_agent_filter "$AGENT_FILTER"
     # A missing launcher means the profile was never built — hard-fail
     # to stderr, unlike the graceful prereq skips below.
-    [[ -x "$LAUNCHER" ]] || { printf 'manage: launcher not executable: %s (run: just install)\n' "$LAUNCHER" >&2; exit 1; }
+    [[ -x "$LAUNCHER" ]] || { printf 'manage: launcher not executable: %s (run: just zombie install)\n' "$LAUNCHER" >&2; exit 1; }
 
     if ! chrome_present; then
         skip "install-browser-mcp (no graphical Chrome found — desktop only)"

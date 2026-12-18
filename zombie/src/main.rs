@@ -119,7 +119,7 @@ enum Cmd {
         #[arg(long, requires = "prefix")]
         resources: Option<std::path::PathBuf>,
     },
-    /// Everything `just install` does: build the profile, place it on each
+    /// Everything `just zombie install` does: build the profile, place it on each
     /// agent (or one) and record it, register the browser server. A step
     /// that fails is said, the rest still runs, and the run exits non-zero.
     Setup {

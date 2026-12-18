@@ -9,12 +9,12 @@
 ## Feature Brief
 
 My personal memory is served by an MCP server, `pensieve`, bound to my
-personal store. After `just install`, Claude Code has it registered as
+personal store. After `just zombie install`, Claude Code has it registered as
 `personal-memory`: it recalls from the store when it needs to, saves into
 it what belongs there (the store's `about.md` says what does), and asks me
 when it cannot tell. Claude's own automatic memory is off, so nothing goes
 to it instead. Another part registers its own server for its own store the
-same way. `just memory-harvest` copies the memories Claude already keeps,
+same way. `just zombie harvest-memory` copies the memories Claude already keeps,
 chosen by project, into a store.
 
 Part of initiative: [[my-harness]]
@@ -46,12 +46,12 @@ Part of initiative: [[my-harness]]
 
 ### The memory server (Claude Code)
 
-- After `just install`, `claude mcp list` (and `~/.claude.json`) shows a
+- After `just zombie install`, `claude mcp list` (and `~/.claude.json`) shows a
   user-scope server `personal-memory` that runs the profile's `pensieve`
   on my personal store. A new session recalls from it and saves into it.
-- The store path comes from mAId's own config. `just memory-store <path>`
+- The store path comes from mAId's own config. `just zombie set-memory-store <path>`
   sets it and refuses a path that does not exist. With nothing set,
-  install says "no personal store set; run `just memory-store <path>`" and
+  install says "no personal store set; run `just zombie set-memory-store <path>`" and
   registers nothing.
 - No store at that path: install says so, registers nothing, and records
   the skip. It never creates the store or writes anything into it,
@@ -60,18 +60,18 @@ Part of initiative: [[my-harness]]
 - A `personal-memory` that is not mAId's (another command), or that
   another part's list records, is left alone and reported.
 - The store path changed: install re-registers on the new path.
-- `just uninstall` removes the registration only while it is mAId's.
+- `just zombie uninstall` removes the registration only while it is mAId's.
 - claude not on PATH: skipped and recorded, nothing written.
 
 ### Claude's automatic memory
 
-- After `just install`, while mAId's server is registered, Claude's
+- After `just zombie install`, while mAId's server is registered, Claude's
   automatic memory is off for every project, through Claude's user
   settings, under rules 2 and 3: set when absent or
   already mAId's, adopted when already set to exactly what mAId writes and
   no other part's list records it, left alone (and reported) when it holds
   anything else or another part claims it.
-- `just uninstall` removes it only while it is mAId's.
+- `just zombie uninstall` removes it only while it is mAId's.
 - With no mAId server registered after install (no store, store gone,
   another part's), the setting is left alone, or mAId's value is removed.
 - A value of Claude's memory dir setting that mAId recorded is removed by
@@ -79,14 +79,14 @@ Part of initiative: [[my-harness]]
 
 ### Status
 
-- `just status` shows the configured store (and whether it is there), the
+- `just zombie status` shows the configured store (and whether it is there), the
   registration (mAId's or not), and the automatic-memory setting.
-- `just status --whole` shows `mcp personal-memory` and the setting for
+- `just zombie status --whole` shows `mcp personal-memory` and the setting for
   claude as present after install.
 
 ### Harvest
 
-- `just memory-harvest --to <dir> [--project <path-prefix>]` copies
+- `just zombie harvest-memory --to <dir> [--project <path-prefix>]` copies
   Claude's per-project memories (and codex's, when no `--project`) into
   `<dir>/memory/`, as today: originals untouched, a rerun changes nothing,
   a same-name different memory lands as `<stem>-N.md`. With `--project`,
@@ -130,7 +130,7 @@ Part of initiative: [[my-harness]]
   holding the store path, beside the browser allowlist. The Justfile
   exports its path as `MAID_MEMORY_STORE` so tests and the rollback test
   can move it. Absent or empty file: no store. `build-tool memory
-  set-store <path>` writes it atomically; `just memory-store <path>` wraps
+  set-store <path>` writes it atomically; `just zombie set-memory-store <path>` wraps
   it.
 - **Registration** lives in build-tool (`memory.rs`, rewritten), not shell:
   it needs the store config, the part list and ownership checks, which
@@ -177,7 +177,7 @@ Part of initiative: [[my-harness]]
       in the profile; profile check that it answers `initialize`.
 - [x] 2. Remove the `memory` skill and its smoke fixtures.
 - [x] 3. Store config: `MAID_MEMORY_STORE` file, default path,
-      `memory set-store` and `just memory-store <path>`; remove the shared
+      `memory set-store` and `just zombie set-memory-store <path>`; remove the shared
       config, the default and the old verbs.
 - [x] 4. Registration of `personal-memory` on install, uninstall and
       status; part-list record; stub-claude integration test.

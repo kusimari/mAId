@@ -8,7 +8,7 @@
 
 ## Feature Brief
 
-`just status --whole` shows my harness as a whole: for each base harness,
+`just zombie status --whole` shows my harness as a whole: for each base harness,
 every installed part's list of what it placed, and whether each thing is
 there, read from the harness's own listing or config. Any part's list
 counts, not only mAId's, so a second part installed beside mAId is checked
@@ -42,7 +42,7 @@ Part of initiative: [[my-harness]]
 
 ## Requirements
 
-- `just status --whole` prints, per base harness (`claude`, `kiro-cli`,
+- `just zombie status --whole` prints, per base harness (`claude`, `kiro-cli`,
   `codex`, `agy`, then any other key a list uses), each part with an
   entry there, and each of that part's entries as one of:
   - **present**: the harness lists it; **present (disabled)** where the
@@ -62,9 +62,9 @@ Part of initiative: [[my-harness]]
 - Exit status is non-zero when any entry is missing or unreadable, or any
   file was refused; otherwise zero. Skipped and not-checkable entries do
   not fail it.
-- `just status --whole <agent>` (`claude|kiro|codex|agy`) scopes to that
+- `just zombie status --whole <agent>` (`claude|kiro|codex|agy`) scopes to that
   harness. With no part lists at all it says so and exits zero.
-- `just status` with no flag prints what it prints today.
+- `just zombie status` with no flag prints what it prints today.
 - Nothing is written: status reads files and runs the harnesses'
   read-only listing commands.
 
@@ -97,7 +97,7 @@ HOME, no real CLI.
 `nix develop -c resources/tests/rollback` gains, after its install with
 the real CLIs (the Macro test's first two steps):
 
-- `just status --whole` exits 0 and shows mAId's claude and codex plugin
+- `just zombie status --whole` exits 0 and shows mAId's claude and codex plugin
   and marketplace and kiro's and agy's skills as present.
 - With a second part's list placed beside mAId's (one present entry, one
   missing), it exits non-zero and reports both parts; removing that list
@@ -113,7 +113,7 @@ None. Nothing here changes what an agent sees in a session.
 per-harness probes, and the report. A new build-tool verb `whole
 [--agent <a>]` runs it, reading `MY_HARNESS_PARTS` like install does.
 The root Justfile's `status` takes `--whole` in either positional slot
-(`just status --whole [agent]`, `just status <agent> --whole`), as
+(`just zombie status --whole [agent]`, `just zombie status <agent> --whole`), as
 `install-skills` spots a leading flag; set, it runs
 `resources::status-whole [agent]`, otherwise today's three steps, now
 in one bash body under `set -e` so a failed step still fails the run.

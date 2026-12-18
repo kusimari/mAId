@@ -546,7 +546,7 @@ ghost-in-shell/
   installed and enabled, through the adapter, and the declarations
   inside it; nothing of the zombie install is placed twice. On and off is Claude Code's own
   `claude plugin enable|disable`, a project's settings, or `--settings`
-  for one launch. `just status` reports what zombie installed (each item there,
+  for one launch. `just zombie status` reports what zombie installed (each item there,
   registered, runnable); `ghost status` the ghost's view (each bring-in
   declared, its persona, bound, ready), the revision warning and any
   record not understood. The genome names any part's plugin that is

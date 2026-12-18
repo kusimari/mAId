@@ -24,7 +24,7 @@ owner=$(readlink "$HOME/.kiro/skills/kdevkit" 2>/dev/null | sed -n 's|/share/mai
 # A crashed earlier run can leave links on a profile that no longer exists.
 [ -n "$owner" ] && [ -d "$owner" ] || owner=${MAID_PROFILE:?run through just}
 [ -d "$owner/share/maid/skills" ] ||
-  { echo "no mAId profile at $owner to restore the links to; run: just install" >&2; exit 1; }
+  { echo "no mAId profile at $owner to restore the links to; run: just zombie install" >&2; exit 1; }
 
 [ -z "$(git -C "$here" status --porcelain)" ] ||
   echo "note: uncommitted changes are not in the clone and are not tested" >&2
@@ -42,7 +42,7 @@ before=$(git -C "$here" status --porcelain; git -C "$here" for-each-ref)
 plugins() { MAID_PROFILE=$owner bt "$here" status 2>/dev/null | awk '$2 == "plugin" || $2 == "marketplace" { print $1, $2, $4 }'; }
 # Old mAId links would be reaped by the clone's install and not come back.
 if MAID_PROFILE=$owner bt "$here" status 2>/dev/null | grep -q ' old link -> '; then
-  echo "old mAId skill links are still installed; run: just install, then retry" >&2
+  echo "old mAId skill links are still installed; run: just zombie install, then retry" >&2
   rm -rf "$work"
   exit 1
 fi
@@ -64,7 +64,7 @@ restore() {
   if [ "$unrestored" = 0 ]; then
     echo "agents restored to $owner"
   else
-    echo "agents NOT restored to $owner; run: just install" >&2
+    echo "agents NOT restored to $owner; run: just zombie install" >&2
     printf '%s\n' "$plugins_before" | sed 's/^/  before: /' >&2
     MAID_PROFILE=$owner bt "$here" status 2>&1 | sed 's/^/  now: /' >&2
   fi

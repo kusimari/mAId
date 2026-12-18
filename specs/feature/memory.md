@@ -17,7 +17,7 @@ Claude Code's own auto-memory format. I name the stores I have and pick
 one default. Every base harness reaches the default store: Claude Code
 writes its automatic memory straight into it, and in codex, kiro-cli and
 agy a `memory` skill writes, recalls and lists. A store other than the
-default gets only what I explicitly send it. `just memory-harvest` copies
+default gets only what I explicitly send it. `just zombie harvest-memory` copies
 the memory each harness already keeps on this machine into a store,
 leaving the originals alone.
 
@@ -55,22 +55,22 @@ Part of initiative: [[my-harness]]
 
 ### Stores
 
-- `just memory-store <name> <path> [--default]` adds or updates a store
+- `just zombie set-memory-store <name> <path> [--default]` adds or updates a store
   in mAId's memory config. A path that does not exist is refused: clone
   the store first. `--default` makes it the default unless another part
   already names a default. Then it refuses and says which part. This is
   the only way mAId names a default: install never picks one.
-- `just memory-store-remove <name>` removes a store mAId configured. A
+- `just zombie set-memory-store-remove <name>` removes a store mAId configured. A
   store another part configured is refused. Removing the default clears
   the default.
-- `just status` lists every configured store (from every part), marks
+- `just zombie status` lists every configured store (from every part), marks
   the default, and reports a store whose path is gone, a name two parts
   both configure, and two defaults. It also says where Claude's automatic
   memory goes.
 
 ### Claude Code
 
-- After `just install`, Claude's automatic memory for every project goes
+- After `just zombie install`, Claude's automatic memory for every project goes
   to the default store's `memory/` dir, when mAId's config names the
   default and that setting was empty or already mAId's. Otherwise install
   says why it did not set it: no default in mAId's config, the default
@@ -79,7 +79,7 @@ Part of initiative: [[my-harness]]
 - When mAId's config no longer names a default (or names one whose path is
   gone) and the setting is still mAId's, install removes it, so the part
   that now owns the default can claim it on its own install.
-- `just uninstall` removes the setting only while it is still mAId's.
+- `just zombie uninstall` removes the setting only while it is still mAId's.
 - mAId's part list records the setting for claude: placed, or skipped with
   one of those reasons (a fixed phrase, no path).
 
@@ -104,7 +104,7 @@ Part of initiative: [[my-harness]]
 
 ### Harvest
 
-- `just memory-harvest [--to <name>]` copies each harness's own memory
+- `just zombie harvest-memory [--to <name>]` copies each harness's own memory
   into the store's `memory/` dir (the default store without `--to`):
   Claude's per-project memories, and codex's memories if codex ever kept
   any. Each copied memory gets one line in the store's `MEMORY.md`.
@@ -248,7 +248,7 @@ hook`), and write / recall / list. It runs no git: the store is the
 user's checkout and syncing it is theirs.
 
 **Harvest** (`build-tool memory harvest`, wrapped as `just
-memory-harvest`): sources are `$HOME/.claude/projects/*/memory/*.md`
+zombie harvest-memory`): sources are `$HOME/.claude/projects/*/memory/*.md`
 (minus `MEMORY.md`, and minus the target dir itself) and
 `$CODEX_HOME` (default `~/.codex`) `memories/`. Sources are walked in
 sorted path order. For each: if a file with identical bytes exists at
@@ -271,7 +271,7 @@ workdir, and never see the user's.
   `memory-store-remove` verbs, status lines; unit tests.
 - [x] 2. Claude setting in install / uninstall / status, part list
   entries and skip reasons; `preserve_order`; unit tests.
-- [x] 3. Harvest and `just memory-harvest`; unit tests; `tests/memory.rs`.
+- [x] 3. Harvest and `just zombie harvest-memory`; unit tests; `tests/memory.rs`.
 - [x] 4. Runner `config_home:` header; unit test.
 - [x] 5. The memory skill and its four fixtures; `verify-skills-dry`;
   paid runs within budget; the one `claude --settings` check.

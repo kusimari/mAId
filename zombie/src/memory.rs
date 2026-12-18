@@ -67,7 +67,7 @@ pub fn set_store(file: &Path, path: &Path) -> Result<String> {
         })?;
     write_atomic(file, format!("{}\n", path.display()).as_bytes())?;
     Ok(format!(
-        "store    {}\nrun `just install` to apply to claude",
+        "store    {}\nrun `just zombie install` to apply to claude",
         path.display()
     ))
 }
@@ -203,7 +203,7 @@ pub fn install_server(
             let (why, said) = match plan.store {
                 None => (
                     NO_STORE,
-                    format!("{NO_STORE}; run `just memory-store <path>`"),
+                    format!("{NO_STORE}; run `just zombie set-memory-store <path>`"),
                 ),
                 Some(_) => (STORE_MISSING, STORE_MISSING.to_string()),
             };
@@ -463,7 +463,7 @@ pub fn status(
     own: &Ownership,
 ) -> Result<Vec<String>> {
     let mut lines = vec![match store {
-        None => format!("memory   {NO_STORE} (just memory-store <path>)"),
+        None => format!("memory   {NO_STORE} (just zombie set-memory-store <path>)"),
         Some(s) => format!(
             "memory   store {}{}",
             s.display(),

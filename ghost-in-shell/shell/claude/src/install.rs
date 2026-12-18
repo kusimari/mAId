@@ -265,7 +265,7 @@ pub fn revision_warning(s: &Setup) -> Result<Option<String>> {
             "warning  zombie at {live}, ghost at {with}; `just ghost install` installs both from this checkout"
         )),
         (None, Some(_)) => Some(
-            "warning  mAId's plugin is not installed; `just install` or `just ghost install` puts it back".into(),
+            "warning  mAId's plugin is not installed; `just zombie install` or `just ghost install` puts it back".into(),
         ),
         _ => None,
     })

@@ -38,11 +38,11 @@ Part of initiative: [[harness-core]]
 
 ## Requirements
 
-- R1 (D1). After `just install`, a Claude Code session on 2.1.314 and on
+- R1 (D1). After `just zombie install`, a Claude Code session on 2.1.314 and on
   2.1.169 gets the genome at start, each turn's expression, and the sleep
   mark at end, and its MCP server connects. The debug log shows no
   "escapes plugin directory" and no `path-traversal`. After `just
-  rollback` or a new install, Claude Code runs the live generation.
+  zombie rollback` or a new install, Claude Code runs the live generation.
 - R2 (D2). A second prompt with nothing changed gets nothing. A session
   never told a record is never told `record: none here`; one never told a
   persona is never told `persona: none known here`. Each is said once on
@@ -63,7 +63,7 @@ Part of initiative: [[harness-core]]
   temp HOME, then starts `claude -p` against a loopback stub with no
   `--plugin-dir`. It asserts the plugin's MCP server connects and the
   first request carries the genome once. Then it moves the profile link
-  back a generation, as `just rollback` does, and asserts, with no
+  back a generation, as `just zombie rollback` does, and asserts, with no
   re-registration, that the next session's hooks are the previous
   generation's. It must fail on 2.1.314 before the fix.
 - D1, unit: build-tool's Claude marketplace path is the profile's

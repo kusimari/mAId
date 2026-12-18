@@ -88,7 +88,7 @@
         packages = {
           inherit chrome-devtools-mcp zombie-bin ghost-bin;
 
-          # Zombie's package, as `just install` puts it in the mAId profile:
+          # Zombie's package, as `just zombie install` puts it in the mAId profile:
           # the plugin marketplace claude and codex install from, the skills
           # kiro and agy link at, the browser launcher and the runtimes.
           # Built by zombie's own install; nix only gives it the inputs.

@@ -70,18 +70,18 @@ only the installed plugin tree is granted.
   top of the shipped body, and win where they conflict with it.
 - The session-start promotion offer counts only the user's pending rules;
   the shipped skill carries none.
-- After `just install`, Claude reads and writes a stateful skill's files
+- After `just zombie install`, Claude reads and writes a stateful skill's files
   under `${XDG_CONFIG_HOME:-~/.config}/maid/<skill>/` (today
   `writing-style/`) with no permission prompt, in the default (manual)
   mode, also when HOME sits behind a symlink. The rest of that dir (the
   browser allowlist, the memory store's file) is not granted.
-- `just uninstall` removes exactly what install added for that; anything
-  the user or another part put in the same settings stays. `just status
+- `just zombie uninstall` removes exactly what install added for that; anything
+  the user or another part put in the same settings stays. `just zombie status
   --whole` reports it as mAId's.
 - An existing user file is never overwritten or migrated by install.
-- No shipped skill text points the runtime at the repo; `just install`
+- No shipped skill text points the runtime at the repo; `just zombie install`
   (content validation) and `just test` fail, naming file and line, when a
-  skill says `resources/content/`, "mAId checkout" or `just install`.
+  skill says `resources/content/`, "mAId checkout" or `just zombie install`.
 
 ## Test Strategy
 
@@ -128,7 +128,7 @@ win on conflict.
 seeding: its one entry is already in the user's file. Also removed:
 writing-style's and kdevkit's trailing `## Session Log` sections, which
 tell the runtime to append to the shipped `SKILL.md`. browser's "point the
-user at `just install`" becomes "say the browser capability is not
+user at `just zombie install`" becomes "say the browser capability is not
 installed".
 
 **The grant: `Edit` allow rules on every form of each skill state dir.**
@@ -161,12 +161,12 @@ needs no change (reader rule 14 checks each value).
 
 **Content check** in `check_content`: every `.md` under each skill dir,
 line by line (linked dirs not followed), `resources/content/`, `just
-install`, `just resources::` and "mAId checkout", case-insensitive, reported with the other validation errors.
+zombie install`, `just resources::` and "mAId checkout", case-insensitive, reported with the other validation errors.
 
 **project.md:** "Skill reads (claude)" covers the config grant; a skill
 state sentence (user-owned files under `<config>/<skill>/`, loaded on top of
 the shipped body; updating the shipped body is a maintainer action, an
-edit under `resources/content/` and `just install`, never a runtime one);
+edit under `resources/content/` and `just zombie install`, never a runtime one);
 Hard constraints list the new rules.
 
 ## Implementation Plan

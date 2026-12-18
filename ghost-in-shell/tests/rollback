@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Free test of both installs: zombie's (`just install`, `just rollback`, the
+# Free test of both installs: zombie's (`just zombie install`, `just zombie rollback`, the
 # generations install keeps, and a profile dir without nix) and the
 # ghost's over it (`just ghost install|on|off|status|rollback|uninstall`),
 # against the real claude and codex CLIs in a temp HOME and temp profiles.
@@ -52,7 +52,7 @@ both_at() { [ "$(listed claude)" = "$1" ] && [ "$(listed codex)" = "$1" ]; }
 codex_has_marker() { grep -rqs "$marker" "$th/.codex/plugins/cache"; }
 kiro_has_marker() { grep -qs "$marker" "$th/.kiro/skills/notes/SKILL.md"; }
 skills() { inhome just zombie::install-skills >"$work/log" 2>&1 || { cat "$work/log"; return 1; }; }
-rollback() { inhome just rollback >"$work/out" 2>&1; }
+rollback() { inhome just zombie rollback >"$work/out" 2>&1; }
 partlist=$th/.local/state/install-records/maid.json
 oldlist=$th/.local/state/my-harness/parts/maid-harness.json
 # The entries one agent has in mAId's install record, one `kind name [skipped]` per line.
@@ -165,7 +165,7 @@ check "an install migrates an old maid-harness.json: same entries, nothing place
 
 # Whole-status reads each harness's own listing: everything mAId placed is
 # there, and a second part's list beside mAId's is checked the same way.
-whole() { inhome just status --whole "$@" >"$work/whole" 2>/dev/null; }
+whole() { inhome just zombie status --whole "$@" >"$work/whole" 2>/dev/null; }
 shows() { grep -qx "    present        $1" "$work/whole"; }
 maid_whole() {
   whole || return 1
@@ -440,7 +440,7 @@ check "ghost uninstall leaves zombie whole: its plugin listed and its record byt
 # Zombie uninstalled under the ghost: the ghost says so; then the ghost alone
 # installs zombie again.
 ghost install >/dev/null 2>&1
-inhome just uninstall >/dev/null 2>&1
+inhome just zombie uninstall >/dev/null 2>&1
 ghost status
 check "with zombie uninstalled, the ghost's plugin stays and ghost status says mAId's plugin is gone" \
   eval '[ "$(glisted)" = "$(gversion) true" ] && grep -q "mAId.s plugin is not installed" "$work/g"'
@@ -486,7 +486,7 @@ rc=$?
 dir_version=$(jq -r .version "$dirprofile/share/maid/marketplace/plugins/maid/.claude-plugin/plugin.json" 2>/dev/null)
 check "without nix, zombie installs into a profile dir: the plugin listed and current, the record written" \
   eval '[ $rc = 0 ] && [ -d "$dirprofile" ] && [ ! -L "$dirprofile" ] && [ "$(HOME=$th2 claude plugin list --json | jq -r ".[] | select(.id == \"maid@maid\") | .version")" = "$dir_version" ] && [ -e "$th2/.local/state/install-records/maid.json" ]'
-in2 just rollback >"$work/n" 2>&1
+in2 just zombie rollback >"$work/n" 2>&1
 rc=$?
 check "without nix, rollback refuses, naming nix" eval '[ $rc != 0 ] && grep -q "rollback needs nix" "$work/n"'
 dirghost=$work/dirstate/maid/ghost/profile

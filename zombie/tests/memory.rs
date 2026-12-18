@@ -76,7 +76,7 @@ fn set_store_status_and_harvest_through_the_binary() {
     assert!(!e.at("config/memory-store").exists());
 
     let set = e.ok(&["memory", "set-store", personal.to_str().unwrap()]);
-    assert!(set.contains("run `just install`"), "{set}");
+    assert!(set.contains("run `just zombie install`"), "{set}");
     let status = e.ok(&["memory", "status"]);
     assert!(
         status.contains(&format!("memory   store {}\n", personal.display())),

@@ -10,7 +10,7 @@
 
 mAId states what it is in the agent's terms (agent, base harness, my
 harness, part), the rules a part follows so it never fights another part,
-and the format of the list a part leaves behind. `just install` now
+and the format of the list a part leaves behind. `just zombie install` now
 leaves that list for mAId's part, so a later whole-status can read what
 mAId placed on each base harness beside what any other part placed.
 
@@ -41,7 +41,7 @@ Part of initiative: [[my-harness]]
 
 ## Requirements
 
-- After `just install`, `${XDG_STATE_HOME:-~/.local/state}/my-harness/parts/maid-harness.json`
+- After `just zombie install`, `${XDG_STATE_HOME:-~/.local/state}/my-harness/parts/maid-harness.json`
   exists and names, per base harness, what mAId placed there: claude and
   codex the `maid` marketplace and the `maid@maid` plugin; kiro and agy
   each mAId skill; claude, codex (and kiro, in the named sub-agent) the
@@ -50,9 +50,9 @@ Part of initiative: [[my-harness]]
   harness whose CLI is missing, a skill link install had to leave alone,
   a browser MCP with no Chrome or no kiro sub-agent named: each is an
   entry marked skipped, with the reason.
-- `just install <agent>` and `just uninstall <agent>` change only that
+- `just zombie install <agent>` and `just zombie uninstall <agent>` change only that
   harness's entries. Running install twice leaves the file byte-identical.
-- After `just uninstall` the file is gone. Skipped entries go with it. If
+- After `just zombie uninstall` the file is gone. Skipped entries go with it. If
   something mAId placed could not be removed (a kiro MCP whose sub-agent
   was not named), its entry stays, and so does the file.
 - Nothing else under `my-harness/parts/` is read, written or removed,

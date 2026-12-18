@@ -265,7 +265,7 @@ fn require_installed(target: &impl Deploy, selection: &Selection) -> Result<()> 
     }
     Err(anyhow!(
         "smoke needs the skills deployed, but {} has no skills tree.\n\
-         Run `just install` first, or use `check` for the \
+         Run `just zombie install` first, or use `check` for the \
          pre-install kinds (activation, playback, enact) which need no install.",
         missing.join(", ")
     ))

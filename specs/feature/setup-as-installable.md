@@ -27,7 +27,7 @@ what          coding-agent CLIs, git,    skills + runtime closures           rus
 how           host, home-manager, ...    one nix build into a mAId profile   flake devShell (direnv)
 mAId cares    only that they're on PATH  ~/.local/state/maid/profile         flake.nix, flake.lock
 
-just install  =  nix build --profile ~/.local/state/maid/profile .#default
+just zombie install  =  nix build --profile ~/.local/state/maid/profile .#default
                  then point each agent at the profile (once; paths are stable)
 
 ~/.claude/skills ─────────┐
@@ -66,7 +66,7 @@ once and every later install takes effect without touching it.
 
 ### Install
 
-- `just install`, from any checkout or worktree, builds everything mAId ships
+- `just zombie install`, from any checkout or worktree, builds everything mAId ships
   (skills and the browser MCP server) into the mAId profile and points every
   agent at it: claude, kiro and codex by link (and agy, moved untested).
   Re-running updates in place.
@@ -78,9 +78,9 @@ once and every later install takes effect without touching it.
 - The browser MCP server, started as the agents' config starts it, runs with
   only `HOME` set (it finds the user's allowlist there): node and
   chrome-devtools-mcp come with the profile, nothing is fetched at run time.
-- `just uninstall` removes the profile, the links and the MCP registrations,
+- `just zombie uninstall` removes the profile, the links and the MCP registrations,
   and leaves user data (browser allowlist, learned writing rules) alone.
-  `just status` reports the live generation, each link, and whether each
+  `just zombie status` reports the live generation, each link, and whether each
   agent has the browser registration.
 
 ### Dependencies
@@ -103,7 +103,7 @@ when a step needs it. `nix` is needed to install, not at run time.
   from a throwaway clone; delete the clone; skills readable, the launcher
   answers MCP `initialize` with only `HOME` set; no closure path contains the
   clone's path; a second clone's install moves the generation.
-- Acceptance (by hand): `just install` from this worktree; `just status`
+- Acceptance (by hand): `just zombie install` from this worktree; `just zombie status`
   shows every link on the profile. Uninstall keeping user data and new agent
   sessions are the initiative's Macro test, scripted in stream 3.
 
@@ -134,12 +134,12 @@ when a step needs it. `nix` is needed to install, not at run time.
       bundling skills and launcher; drop node from the dev shell.
 - [x] build-tool: registry sources read from the profile; `validate` verb;
       install validates what it links.
-- [x] Verbs: `just install` / `uninstall` / `status`; skills and browser
+- [x] Verbs: `just zombie install` / `uninstall` / `status`; skills and browser
       verbs build the profile first; `isolated-verify` installs its clone
       into a temp profile.
 - [x] writing-style: learned rules in a user-owned file.
 - [x] Docs: README, project.md.
-- [x] Acceptance: `just install` from this worktree, then the worktree's
+- [x] Acceptance: `just zombie install` from this worktree, then the worktree's
       own checkout path is absent from everything installed.
 
 ## Session Log

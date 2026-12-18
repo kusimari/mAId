@@ -10,8 +10,8 @@ mAId has two modes. **Zombie mode** registers mAId's AI resources
 (skills, servers, plugins) with any agent: Claude Code, codex, kiro, agy.
 The agent runs as its vendor shipped it. **Ghost mode** infuses the
 agentic harness, Claude Code today, so it acts like you and learns from
-use. `just install` is the zombie install; `just ghost install` adds the
-ghost.
+use. `just zombie install` is the zombie install; `just ghost install` adds
+the ghost.
 
 The repo has four parts:
 
@@ -20,7 +20,7 @@ The repo has four parts:
   browser server's launcher.
 - **`zombie/`** — the zombie installer (Rust, `zombie`): it validates the
   resources, stages them into a package, installs it into a profile, and
-  places it on each agent. It knows nothing of the ghost: `just install`
+  places it on each agent. It knows nothing of the ghost: `just zombie install`
   alone gives each agent the skills and servers, a shell with good tools.
 - **`ghost-in-shell/`** — the ghost, laid out as the design: `ghost`,
   `infusion`, `shell/claude` (Claude Code's adapter, the `ghost-claude`
@@ -29,7 +29,7 @@ The repo has four parts:
 - **`kaimux/`** — sibling workspace member for the kaimux
   tmux-pane orchestrator. Built via `kaimux::build`.
 
-`just install` builds the checkout into a profile
+`just zombie install` builds the checkout into a profile
 (`~/.local/state/maid/profile`, a nix profile when nix is on PATH, else a
 plain dir) and points every coding agent at it. Nothing installed refers
 back to the checkout: delete it and the install keeps working.
@@ -72,12 +72,12 @@ it judges wrong. "remove 2" deletes save 2, a memory the session made,
 through the memory server's own delete; an edit of a memory that was
 there is shown, not removed, and a save nobody answers stays. A bring-in you borrowed is never changed;
 what is learned about it becomes a note for its lender. A persona
-habit needs that persona's store: set yours with `just memory-store
+habit needs that persona's store: set yours with `just zombie set-memory-store
 <path>` (see Verbs).
 
 Only Claude Code carries the ghost today, and only once you install it:
 `just ghost install` adds its own plugin, `ghost@ghost-in-shell`, over what
-`just install` placed (and runs `just install` first when Claude Code does
+`just zombie install` placed (and runs `just zombie install` first when Claude Code does
 not have this checkout's skills). Switch it off and on with `just ghost
 off|on [user|project|local]`, or off for one launch with `claude --settings
 '{"enabledPlugins":{"ghost@ghost-in-shell":false}}'`. On codex, kiro-cli and
@@ -108,22 +108,26 @@ Feature specs: [`specs/feature/`](./specs/feature/).
 
 ## Verbs
 
-**Install** (root, no namespace) - the zombie install, for every coding
-agent or one (`claude|kiro|codex|agy`). Each is a shortcut for `just
-zombie install|uninstall|status|rollback`:
+The root has no verbs of either mode: each mode's verbs are its own,
+`just zombie ...` and `just ghost ...`. The root keeps only the
+workspace hygiene verbs (below).
+
+**Zombie mode** - the zombie install, for every coding agent or one
+(`claude|kiro|codex|agy`). `./install [agent]` runs `just zombie install
+[agent]`:
 
 ```
-just install [agent]                # build the profile, point the agents at it (plugin or links), register your memory server with claude
-just uninstall [agent]              # remove the plugin, the links, the MCP registration, and (no agent) the profile
-just status [agent]                 # profile generation, plugins, links, MCP registration, the memory store
-just status --whole [agent]         # what every package's record says it placed: still there, registered, runnable
-just rollback                       # every agent back on the install before this one (needs nix)
-just verify-install                 # the end-to-end install test on this machine (free)
-just verify-install-paid            # the same, also asking each agent (9 model calls)
+just zombie install [agent]         # build the profile, point the agents at it (plugin or links), register your memory server with claude
+just zombie uninstall [agent]       # remove the plugin, the links, the MCP registration, and (no agent) the profile
+just zombie status [agent]          # profile generation, plugins, links, MCP registration, the memory store
+just zombie status --whole [agent]  # what every package's record says it placed: still there, registered, runnable
+just zombie rollback                # every agent back on the install before this one (needs nix)
+just zombie verify-install          # the end-to-end install test on this machine (free)
+just zombie verify-install-paid     # the same, also asking each agent (9 model calls)
 ```
 
-**Memory** (root) - your personal store is a git checkout you own.
-`just install` registers the memory server
+**Memory** - your personal store is a git checkout you own.
+`just zombie install` registers the memory server
 ([pensieve](https://github.com/kusimari/pensieve)) with claude as
 `personal-memory`, bound to that store, and turns Claude's own automatic
 memory off so saves go to the server. With no store set, install says so,
@@ -135,8 +139,9 @@ and what does not, then a short profile. The server sends it to the agent
 as standing instructions; pensieve's README has the format.
 
 ```
-just memory-store <path>                                 # set your personal store (an existing checkout); then `just install`
-just memory-harvest --to <dir> [--project <path-prefix>] # copy Claude's own memories (only those projects) into <dir>/memory/, leaving the originals
+just zombie set-memory-store <path>                           # set your personal store (an existing checkout; a relative path is from where you are); then `just zombie install`
+just zombie status-memory                                      # the store, its server on claude, and Claude's own memory
+just zombie harvest-memory --to <dir> [--project <path-prefix>] # copy Claude's own memories (only those projects) into <dir>/memory/, leaving the originals
 ```
 
 **The ghost** (Claude Code), over zombie:
@@ -151,12 +156,11 @@ just ghost uninstall                # its plugin, profile and record; zombie sta
 
 Three more groups, namespaced by what they touch:
 
-**`zombie::*`** — operate on `$HOME` or the AI tools. Every
-verb reads `<action>-<resource-kind>` and takes the uniform
+**`zombie::*`** — the zombie install's steps, on `$HOME` or the AI
+tools. Every verb reads `<action>-<resource-kind>` and takes the uniform
 coding-agent selector (`claude|kiro|codex`; omit for all three):
 
 ```
-just zombie::install [agent]           # what `just install` runs: the profile, each agent, the browser server
 just zombie::install-profile           # validate content + build the checkout into the profile
 just zombie::install-skills [agent]    # install or update the claude/codex plugin; link kiro (and agy) at the profile
 just zombie::uninstall-skills [agent]  # remove the plugin and the links
@@ -173,10 +177,6 @@ just zombie::uninstall-browser-mcp [agent]            # remove it (keeps your al
 just zombie::status-browser-mcp [agent]               # report registration state + allowlist size
 just zombie::browser-mcp-allow <pattern>              # append a site pattern to the allowlist
 just zombie::verify-browser-mcp [claude|kiro|codex] [kiro-agent]  # ATTENDED: drives real Chrome (run by hand)
-
-just zombie::set-memory-store <path>                    # what `just memory-store` wraps
-just zombie::status-memory                              # the store, its server on claude, and Claude's own memory
-just zombie::harvest-memory --to <dir> [--project <p>]  # what `just memory-harvest` wraps
 ```
 
 **`kaimux::*`** — operate on the kaimux crate:
@@ -202,8 +202,8 @@ just ci           # the full hygiene gate
 ## Install
 
 ```
-just install          # all agents
-just install codex    # or scope to one
+just zombie install          # all agents
+just zombie install codex    # or scope to one
 ```
 
 What it does:
@@ -239,7 +239,7 @@ What it does:
 Agents name the profile path or the marketplace dir beside it, never a
 checkout or a store path, so any later install - from this checkout,
 another clone, or any worktree - takes over by adding a generation.
-`just rollback` returns every agent to the install before it (all of
+`just zombie rollback` returns every agent to the install before it (all of
 them: the profile is shared), and again to the one before that. An install after a rollback replaces the
 installs rolled back from. Installs older than 30 days are removed,
 except the one before the live install. If the agents cannot take an
@@ -247,15 +247,15 @@ earlier install (one from before the plugin), rollback refuses and
 changes nothing. Set `MAID_PROFILE` to use
 another location.
 
-`just verify-install` proves all of this on this machine's real install:
+`just zombie verify-install` proves all of this on this machine's real install:
 it installs from a clone and deletes the clone, checks what each agent
 lists, starts the browser server with only `HOME` set, searches what mAId
 installed for checkout paths, takes over from a second clone and rolls
 back, then uninstalls (keeping your allowlist and learned rules) and
 reinstalls from this checkout. It leaves no earlier install to roll back
-to. `just verify-install-paid` also asks each agent what it sees.
+to. `just zombie verify-install-paid` also asks each agent what it sees.
 
-Skill edits in a checkout reach sessions at the next `just install`
+Skill edits in a checkout reach sessions at the next `just zombie install`
 (codex reads its own copy of the plugin, so only an install updates it).
 
 **Dependencies.** mAId does not care how these got onto PATH:
@@ -266,8 +266,8 @@ Skill edits in a checkout reach sessions at the next `just install`
 | Runtime-provided | the skills, node, chrome-devtools-mcp | the mAId profile |
 | Install and dev prerequisites | `nix` with flakes; `direnv` optional | the developer |
 
-`just uninstall` is idempotent. Hand-written files at a managed
-destination are preserved. `just install` replaces a symlink another
+`just zombie uninstall` is idempotent. Hand-written files at a managed
+destination are preserved. `just zombie install` replaces a symlink another
 mAId install left (the latest install wins); any other symlink there is
 reported and kept, unless you pass `--force` to
 `just zombie::install-skills`.
@@ -282,7 +282,7 @@ skill's work-time job.
 
 ## Browser control
 
-`just install` (or `zombie::install-browser-mcp` on its own)
+`just zombie install` (or `zombie::install-browser-mcp` on its own)
 registers Google's
 `chrome-devtools-mcp` server with the installed agent
 harness(es), so the agent can drive your real, already-running

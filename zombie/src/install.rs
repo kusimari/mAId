@@ -24,7 +24,7 @@ pub fn cmd_install(
 ) -> Result<u8> {
     if !content_dir.join("skills").is_dir() {
         return Err(anyhow!(
-            "no skills at {} — build the profile first (just install)",
+            "no skills at {} — build the profile first (just zombie install)",
             content_dir.display()
         ));
     }
@@ -331,7 +331,7 @@ pub fn cmd_install_profile(p: &Profile, resources: &Path) -> Result<u8> {
 }
 
 /// Place the profile's package on each agent (or `agent`), then claude's
-/// memory and read steps, then record mAId as a package: `just install`
+/// memory and read steps, then record mAId as a package: `just zombie install`
 /// after the profile is built.
 pub fn cmd_place_all(root: &Path, dry_run: bool, force: bool, agent: Option<Agent>) -> Result<u8> {
     use crate::shared::{claude_config, config_dir, manifest_dirs, memory_store_file, profile_dir};
@@ -372,7 +372,7 @@ pub fn cmd_place_all(root: &Path, dry_run: bool, force: bool, agent: Option<Agen
 }
 
 /// The whole zombie install from the checkout at `root`, for every agent or
-/// one: `just install` (`zombie setup`), and the ghost's install when it
+/// one: `just zombie install` (`zombie setup`), and the ghost's install when it
 /// installs zombie as a library. The profile first: if it cannot be built,
 /// nothing else runs. Then every agent placed and recorded, then the
 /// browser server registered by its own step; a step that fails, such as
@@ -541,7 +541,7 @@ pub(crate) mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("just install"), "{err}");
+        assert!(err.contains("just zombie install"), "{err}");
     }
 
     fn pensieve() -> Repo {

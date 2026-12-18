@@ -102,16 +102,16 @@ Part of initiative: [[harness-core]]
 
 ### Status
 
-- `just status --whole` adds, per part, each bring-in it records as
+- `just zombie status --whole` adds, per part, each bring-in it records as
   **ready**, **not ready (why)**, **undeclared** (registered, no
   declaration to check readiness against) or **unreadable (why)**. These
   report; they do not change the exit code. Everything it reported
   before is reported and decided as before.
-- `just install` records mAId's persona (`personal`) and its bring-ins
+- `just zombie install` records mAId's persona (`personal`) and its bring-ins
   in mAId's list: each skill (own, this repo, the installed revision),
   the personal memory server (own, its store bound) and the vendor's
   document skills (borrowed from the vendor, report only). `just
-  uninstall` removes them with the list.
+  zombie uninstall` removes them with the list.
 
 ## Test Strategy
 

@@ -8,12 +8,12 @@
 
 ## Feature Brief
 
-`just install` also brings in plugin marketplaces that a vendor publishes,
+`just zombie install` also brings in plugin marketplaces that a vendor publishes,
 registered through each base harness's own plugin CLI, beside mAId's own
 skills. The first one is the vendor's public document-skills marketplace,
 so claude and codex sessions can author spreadsheets, slide decks, Word
 documents and PDFs (`xlsx`, `pptx`, `docx`, `pdf`). mAId registers it and
-installs the plugin; the content stays the vendor's. `just uninstall`
+installs the plugin; the content stays the vendor's. `just zombie uninstall`
 removes only what mAId added, and the part list says what was placed,
 skipped and why.
 
@@ -45,22 +45,22 @@ Part of initiative: [[my-harness]]
 
 ## Requirements
 
-- After `just install`, a new claude session and a new codex session each
+- After `just zombie install`, a new claude session and a new codex session each
   have the vendor's `xlsx`, `pptx`, `docx` and `pdf` skills, and everything
   they had before.
-- `just status` shows, per harness, the vendor marketplace and its plugin
+- `just zombie status` shows, per harness, the vendor marketplace and its plugin
   beside mAId's own.
-- `just install <agent>` and `just uninstall <agent>` act only on that
+- `just zombie install <agent>` and `just zombie uninstall <agent>` act only on that
   harness. A second install changes nothing.
 - If the user had already registered that marketplace, or installed that
   plugin, mAId leaves it as it is, does not claim it, and does not remove
   it on uninstall.
-- `just uninstall` removes the plugin and marketplace mAId added. If the
+- `just zombie uninstall` removes the plugin and marketplace mAId added. If the
   user has installed another plugin from that marketplace, the marketplace
   stays, so their plugin keeps working.
 - If the vendor's repo cannot be reached, mAId's own skills still install;
   the run says what failed and exits non-zero.
-- `just status` prints one line per command the document skills run that
+- `just zombie status` prints one line per command the document skills run that
   is not on PATH, so a user sees why a loaded skill would fail.
 - mAId's part list names, for claude and codex, the marketplace and plugin
   as placed, or skipped with why (the user's, the CLI missing, a failure);

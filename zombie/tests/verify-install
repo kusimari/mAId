@@ -9,7 +9,7 @@
 # --ask-agents adds the paid part: claude, kiro and codex are each asked,
 # in a read-only non-interactive session, which skills they have (step 2)
 # and whether a skill carries the second clone's marker (step 5): 9 model
-# calls. Run through `just verify-install` / `just verify-install-paid`.
+# calls. Run through `just zombie verify-install` / `just zombie verify-install-paid`.
 #
 # Tests the committed HEAD (the clones see nothing uncommitted). Touches
 # only what mAId owns. However it exits, it ends with mAId installed from
@@ -56,12 +56,12 @@ abort() { fail "$*"; exit 1; }
 
 finish() {
   if [ "$reinstall" = 1 ]; then
-    step "putting mAId back: just install from $here"
-    if just install >"$work/reinstall.log" 2>&1; then
+    step "putting mAId back: just zombie install from $here"
+    if just zombie install >"$work/reinstall.log" 2>&1; then
       pass "reinstalled from this checkout"
     else
       tail -n 20 "$work/reinstall.log"
-      fail "reinstall from this checkout; run: just install"
+      fail "reinstall from this checkout; run: just zombie install"
     fi
   fi
   rm -f "${created[@]}"
@@ -115,7 +115,7 @@ ask_agent() { # <agent> <prompt>; the reply on stdout
 agents=(claude kiro codex)
 
 install_from() { # <checkout> <log>
-  (cd "$1" && just install) >"$2" 2>&1 || { tail -n 20 "$2"; return 1; }
+  (cd "$1" && just zombie install) >"$2" 2>&1 || { tail -n 20 "$2"; return 1; }
 }
 
 for tool in git jq nix just claude codex; do
@@ -131,13 +131,13 @@ done
   echo "note: uncommitted changes are not in the clones and are not tested"
 
 # ── 1 ────────────────────────────────────────────────────────────
-step "1. just install from a clone, then delete the clone"
+step "1. just zombie install from a clone, then delete the clone"
 clone_a=$work/clone-a
 git clone -q "$here" "$clone_a" || abort "clone this checkout"
 clone_a_real=$(realpath "$clone_a")
 reinstall=1
-install_from "$clone_a" "$work/install-a.log" || abort "just install from the clone"
-pass "just install from $clone_a"
+install_from "$clone_a" "$work/install-a.log" || abort "just zombie install from the clone"
+pass "just zombie install from $clone_a"
 version_a=$(built_version)
 rm -rf "$clone_a"
 check "the clone is deleted" test ! -e "$clone_a"
@@ -215,7 +215,7 @@ git clone -q "$here" "$clone_b" || abort "clone this checkout again"
 nonce=$RANDOM$RANDOM$RANDOM
 marker="Macro test marker: $nonce"
 echo "$marker" >>"$clone_b/resources/skills/notes/SKILL.md"
-install_from "$clone_b" "$work/install-b.log" || abort "just install from the second clone"
+install_from "$clone_b" "$work/install-b.log" || abort "just zombie install from the second clone"
 version_b=$(built_version)
 rm -rf "$clone_b"
 check "claude and codex moved to the second clone's $version_b" eval '[ "$version_b" != "$version_a" ] && listed_at "$version_b"'
@@ -234,16 +234,16 @@ asked() { # <expect: has|lacks>
   done
 }
 asked has
-just rollback >"$work/rollback.log" 2>&1
+just zombie rollback >"$work/rollback.log" 2>&1
 rc=$?
-check "just rollback, from this checkout" test "$rc" = 0
+check "just zombie rollback, from this checkout" test "$rc" = 0
 [ "$rc" = 0 ] || tail -n 20 "$work/rollback.log"
 check "claude and codex are back on $version_a" listed_at "$version_a"
 check "kiro reads the old text" eval '[ -f "$kiro_dir/notes/SKILL.md" ] && ! grep -qF "$marker" "$kiro_dir/notes/SKILL.md"'
 asked lacks
 
 # ── 6 ────────────────────────────────────────────────────────────
-step "6. just uninstall keeps user data; then reinstall from this checkout"
+step "6. just zombie uninstall keeps user data; then reinstall from this checkout"
 for f in "$allowlist" "$learned" "$promoted"; do
   if [ ! -e "$f" ]; then
     # Comment-only, so it enables nothing; removed at the end, with any
@@ -258,11 +258,11 @@ for f in "$allowlist" "$learned" "$promoted"; do
   fi
 done
 before=$(sha256sum "$allowlist" "$learned" "$promoted")
-just uninstall >"$work/uninstall.log" 2>&1 || { tail -n 20 "$work/uninstall.log"; fail "just uninstall"; }
+just zombie uninstall >"$work/uninstall.log" 2>&1 || { tail -n 20 "$work/uninstall.log"; fail "just zombie uninstall"; }
 check "neither claude nor codex lists maid@maid" none_listed
 check "kiro's mAId skill links are gone" kiro_none
 check "the allowlist and style-rules files are untouched" eval '[ "$(sha256sum "$allowlist" "$learned" "$promoted" 2>/dev/null)" = "$before" ]'
 install_from "$here" "$work/install-here.log" && reinstall=0
-check "just install from this checkout" test "$reinstall" = 0
+check "just zombie install from this checkout" test "$reinstall" = 0
 check "claude and codex list this checkout's $(built_version)" listed_at "$(built_version)"
 check "kiro links each mAId skill from mAId's install" kiro_ok

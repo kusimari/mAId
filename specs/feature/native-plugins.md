@@ -12,7 +12,7 @@ Part of initiative: [[installable]] (stream 2)
 
 claude and codex get mAId through their own plugin system instead of
 links into their skills dirs. mAId shows up in each one's plugin list, can
-be disabled there, and each `just install` updates it. kiro and agy keep
+be disabled there, and each `just zombie install` updates it. kiro and agy keep
 stream 1's links.
 
 ## The picture
@@ -55,13 +55,13 @@ kiro, agy   unchanged: links at share/maid/skills
 
 ## Requirements
 
-- `just install` installs mAId into claude and codex as a plugin named
+- `just zombie install` installs mAId into claude and codex as a plugin named
   `maid`: `claude plugin list` and `codex plugin list` show `maid@maid`,
   enabled, at the version this install built.
-- A later `just install` (any checkout or worktree) with changed skills
+- A later `just zombie install` (any checkout or worktree) with changed skills
   updates the plugin: the version changes and a new session sees the new
   text. With nothing changed, the version stays the same.
-- A plugin the user disabled stays disabled across `just install`, and
+- A plugin the user disabled stays disabled across `just zombie install`, and
   install says so.
 - The skill links stream 1 put in claude's and codex's skills dirs are
   gone after install, including codex links left by older checkouts for
@@ -71,9 +71,9 @@ kiro, agy   unchanged: links at share/maid/skills
   `maid:<name>`; asking for the bare name still finds it.
 - kiro and agy are unchanged, and so is the browser MCP server: it is
   registered as before, outside the plugin.
-- `just status` shows, per agent, the plugin's version, enabled or
+- `just zombie status` shows, per agent, the plugin's version, enabled or
   disabled, and whether it is the current install's version.
-- `just uninstall` removes the plugin and the marketplace from claude and
+- `just zombie uninstall` removes the plugin and the marketplace from claude and
   codex, as well as everything stream 1 removes. User data is kept.
 - No agent config mAId writes names a checkout or a nix store path.
 
@@ -82,7 +82,7 @@ kiro, agy   unchanged: links at share/maid/skills
 ### Unit (`just test`)
 
 - The plugin version and manifest are read from a profile tree; a missing
-  manifest is an error naming `just install`.
+  manifest is an error naming `just zombie install`.
 - Plugin state is read from each CLI's JSON listing: missing, current,
   stale, disabled; unknown output is an error, not "missing".
 - What install, update and uninstall would run, for each state: a disabled
@@ -121,15 +121,15 @@ skipped where a CLI is missing:
 
 - `nix build` twice, with and without a skill edit: the plugin version
   changes only with the edit.
-- `just install` from this worktree: both plugin lists show `maid@maid`;
+- `just zombie install` from this worktree: both plugin lists show `maid@maid`;
   `~/.claude/skills` and mAId's `~/.codex/skills/*` links are gone; kiro's
-  link remains; `just status` reports all of it.
+  link remains; `just zombie status` reports all of it.
 - Paid, one run: `just resources::verify-skills-isolated smoke
   kdevkit-judgement-live --agent claude,codex`. kdevkit has to be found
   unaided inside the plugin and then load `kyodakit` by name. It is the
   only evidence for the name-handoff requirement, and within the
   initiative's single-fixture allowance. Run only after the restore test
-  above passes; afterwards `just status` shows the real version.
+  above passes; afterwards `just zombie status` shows the real version.
 
 ## Design
 

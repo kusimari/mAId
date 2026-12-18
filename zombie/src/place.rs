@@ -74,7 +74,7 @@ impl State {
             State::Occupied(what) => format!("non-symlink ({what})"),
             State::Current(v) => format!("ok {v}"),
             State::Stale { found, want } => {
-                format!("STALE {found} (this install is {want}; run: just install)")
+                format!("STALE {found} (this install is {want}; run: just zombie install)")
             }
             State::Disabled { found, want } if found == want => format!("disabled {found}"),
             State::Disabled { found, want } => {
@@ -83,7 +83,7 @@ impl State {
             State::NoCli(cli) => format!("{cli} not on PATH"),
             State::Legacy(target) => format!("old link -> {}", target.display()),
             State::Theirs => "not mAId's (kept)".into(),
-            State::Unreadable(why) => format!("unreadable ({why}); run: just install"),
+            State::Unreadable(why) => format!("unreadable ({why}); run: just zombie install"),
             State::Failed(why) => format!("FAILED ({why})"),
             State::InUse => "in use by a plugin not mAId's (kept)".into(),
         }
@@ -660,7 +660,7 @@ impl Plugins {
         let manifest = self.source().join("plugins/maid/.codex-plugin/plugin.json");
         let text = fs::read_to_string(&manifest).with_context(|| {
             format!(
-                "no plugin manifest at {} — build the profile first (just install)",
+                "no plugin manifest at {} — build the profile first (just zombie install)",
                 manifest.display()
             )
         })?;
@@ -1805,7 +1805,7 @@ fn outcome_line(report: &crate::place::Report, dry_run: bool, removing: bool) ->
             format!("{tag}updated       {at} (was {found}; still disabled)")
         }
         (State::Disabled { found, want }, false) if found != want => {
-            format!("{tag}skip          {at} (disabled, not updated; enable it, then just install)")
+            format!("{tag}skip          {at} (disabled, not updated; enable it, then just zombie install)")
         }
         (State::Disabled { .. }, false) => format!("{tag}done          {at} (disabled)"),
         (State::Current(_) | State::Stale { .. }, _) => format!("{tag}done          {at}"),
@@ -1833,7 +1833,7 @@ mod tests {
         };
         for (got, want, fails) in [
             (line(dis("a"), true, false), "updated       codex plugin maid@maid (was a; still disabled)", false),
-            (line(dis("a"), false, false), "skip          codex plugin maid@maid (disabled, not updated; enable it, then just install)", false),
+            (line(dis("a"), false, false), "skip          codex plugin maid@maid (disabled, not updated; enable it, then just zombie install)", false),
             (line(dis("b"), false, false), "done          codex plugin maid@maid (disabled)", false),
             (line(dis("a"), true, true), "removed       codex plugin maid@maid", false),
             (line(State::Stale { found: "a".into(), want: "b".into() }, true, false), "updated       codex plugin maid@maid (was a)", false),
@@ -2925,7 +2925,10 @@ mod tests {
         let profile = make_profile();
         let home = TempDir::new().unwrap();
         let err = plugins(home.path(), profile.path()).want().unwrap_err();
-        assert!(format!("{err:#}").contains("just install"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("just zombie install"),
+            "{err:#}"
+        );
         write(
             &profile
                 .path()

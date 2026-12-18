@@ -17,15 +17,15 @@ into a store I own and that travels.
 
 ## Experience
 
-- After `just install`, a new session of each base harness has every
+- After `just zombie install`, a new session of each base harness has every
   mAId skill and MCP server, plus the vendor plugin marketplaces mAId
   brings in, and keeps everything it came with or another part added.
 - agy loads mAId's skills, as the other three do.
-- `just status --whole` lists, per base harness, what every installed part
+- `just zombie status --whole` lists, per base harness, what every installed part
   says it placed and whether it is there.
 - A memory written in one base harness is recalled in the others, and a
   store pulled on another machine carries it.
-- `just memory-harvest` copies each base harness's own memory into a store,
+- `just zombie harvest-memory` copies each base harness's own memory into a store,
   leaving the originals.
 - `command -v claude` (and the others) is the vendor binary.
 
@@ -33,13 +33,13 @@ into a store I own and that travels.
 
 Under a scratch HOME:
 
-1. `just install`; `just status --whole` lists every mAId capability as
+1. `just zombie install`; `just zombie status --whole` lists every mAId capability as
    present for each base harness, read from the harness's own report.
 2. With a second part's list placed beside mAId's (a fixture), `--whole`
    reports both; removing that list leaves mAId whole.
 3. A Claude Code session saves a memory; it lands in the configured store;
    fresh codex, kiro and agy sessions recall it.
-4. `just memory-harvest` copies seeded native memories into the store and
+4. `just zombie harvest-memory` copies seeded native memories into the store and
    leaves the originals byte-identical.
 
 ## Constraints

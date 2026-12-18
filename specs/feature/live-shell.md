@@ -73,7 +73,7 @@ Part of initiative: [[harness-core]]
 - R4. Zombie's install record holds plain facts only; maid's old
   `maid-harness.json` is migrated on the next install with nothing placed
   twice; uninstall removes exactly what the record names.
-- R5. `just status --whole` checks every install record (and old part
+- R5. `just zombie status --whole` checks every install record (and old part
   list) as before, and reports the bring-ins of each declared part as the
   ghost finds them.
 - R6. A hook on every prompt does not re-read Claude Code's records while

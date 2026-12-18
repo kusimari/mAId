@@ -59,7 +59,7 @@ check "install keeps every other server and key" eval '[ "$(without_ours)" = "$(
 check "the install record names kiro's server with no scope" eval '[ "$(kiro_mcp)" = "chrome-devtools - -" ]'
 check "the entry names the server's files in the profile" \
   eval '[ "$(files_at)" = "chrome-devtools $MAID_PROFILE/share/maid/servers/chrome-devtools" ]'
-HOME=$th just status --whole kiro >"$work/whole" 2>&1
+HOME=$th just zombie status --whole kiro >"$work/whole" 2>&1
 check "whole-status finds kiro's server present" grep -qE '^ +present +mcp chrome-devtools$' "$work/whole"
 
 # Compact, as a hand-written file would be: any rewrite changes its bytes.

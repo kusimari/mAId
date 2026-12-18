@@ -97,13 +97,15 @@ fn manifest(path: &Path) -> Result<(), String> {
 }
 
 /// Text that sends an installed session to the mAId repo, which it never
-/// has (see project.md "Skill state"). Matched lowercased.
+/// has (see project.md "Skill state"). The repo's verbs are the two modes'
+/// (`just zombie ...`, `just ghost ...`); the root has none. Matched
+/// lowercased.
 const REPO_POINTERS: [&str; 5] = [
     "resources/",
     "ghost-in-shell/",
     "maid checkout",
-    "just install",
     "just zombie",
+    "just ghost",
 ];
 
 /// Every line of every `.md` file in a skill dir, modules included, that
@@ -296,16 +298,16 @@ mod tests {
             "---\nname: foo\ndescription: bar\n---\nok\nIn a mAId Checkout, edit it.\n",
         );
         write(&skill.join("phases/a.md"), "x\nsee resources/skills/foo\n");
-        write(&skill.join("b.md"), "then run `just install`\n");
+        write(&skill.join("b.md"), "then run `just ghost install`\n");
         write(&skill.join("c.md"), "or `just zombie::browser-mcp-allow`\n");
         write(&skill.join("d.md"), "check with `just zombie status`\n");
-        write(&skill.join("notes.txt"), "just install\n");
+        write(&skill.join("notes.txt"), "just zombie install\n");
         let errs = check_content(&[dir.path().to_path_buf()]).unwrap_err();
         let at = |f: &str, n: usize| format!("{}:{n}:", skill.join(f).display());
         assert_eq!(errs.len(), 5, "{errs:?}");
         for (e, (f, n, pat)) in errs.iter().zip([
             ("SKILL.md", 6, "maid checkout"),
-            ("b.md", 1, "just install"),
+            ("b.md", 1, "just ghost"),
             ("c.md", 1, "just zombie"),
             ("d.md", 1, "just zombie"),
             ("phases/a.md", 2, "resources/"),

@@ -305,7 +305,7 @@ need the full rubric.
 
 `resources/content/skills/kdevkit/SKILL.md` is the source — edit it
 here in the repo; the installed copy in the mAId profile is
-read-only. Changes reach sessions at the next `just install`. All
+read-only. Changes reach sessions at the next `just zombie install`. All
 three rules are always-on operational content (§5/§7), so they
 belong in `SKILL.md`, not the deferred `setup.md` / `interviews.md`,
 per the skill's own multi-file placement rule.

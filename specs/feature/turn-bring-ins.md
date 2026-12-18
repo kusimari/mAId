@@ -49,11 +49,11 @@ Part of initiative: [[harness-core]]
   pending tier and a permanent tier, each a location under mAId's config
   dir. A fresh install, with no rule taught yet, shows writing-style
   ready.
-- `just status --whole` shows the same bring-ins ready or not ready
+- `just zombie status --whole` shows the same bring-ins ready or not ready
   (why), never undeclared. The document skills say which commands they
-  need that are missing, as plain `just status` already does.
+  need that are missing, as plain `just zombie status` already does.
 - The browser server is a bring-in while some harness has it
-  registered: it appears after `just install` (or
+  registered: it appears after `just zombie install` (or
   `just resources::install-browser-mcp`) and goes with its registration.
 - The vendor's document skills are unchanged on disk: nothing of the
   vendor's is edited, copied or wrapped. They stay borrowed and report
@@ -209,7 +209,7 @@ does not change with them.
   `<profile>/share/maid/servers/browser/server.json`. The browser step writes
   its entries after the skills step, so `cmd_record`, which every
   browser record goes through, adds or drops that one bring-in to match
-  what is now placed and leaves the rest. A first `just install` then
+  what is now placed and leaves the rest. A first `just zombie install` then
   records it in one pass.
 
 **Core.** An optional config key's state location that is not there is

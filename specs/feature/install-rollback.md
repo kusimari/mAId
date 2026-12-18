@@ -19,14 +19,14 @@ their own machine to prove the install end to end.
 ```
 mAId profile generations      ... 8   9 (live)
                                   ^
-just rollback  ───────────────────┘  switch the profile one generation back,
+just zombie rollback  ───────────────────┘  switch the profile one generation back,
                                      then re-run the plugin install so codex's
                                      cache and claude's listed version follow
                                      (kiro and agy follow the profile link at once)
                a generation the agents cannot use is refused before the switch
 
-just verify-install          the Macro test, steps 1-6, free
-just verify-install-paid     the same, plus asking each agent (9 model calls)
+just zombie verify-install          the Macro test, steps 1-6, free
+just zombie verify-install-paid     the same, plus asking each agent (9 model calls)
 ```
 
 ## Handoff
@@ -50,12 +50,12 @@ just verify-install-paid     the same, plus asking each agent (9 model calls)
 
 ### Rollback
 
-- `just rollback`, from any checkout or worktree, returns claude, kiro
+- `just zombie rollback`, from any checkout or worktree, returns claude, kiro
   and codex (and agy, untested) to the install before the live one. A new
   session in each sees the older skill text; `claude plugin list` and
   `codex plugin list` show the older install's version. It ends by
   printing which generation is live.
-- Running it again steps one further back. A later `just install` moves
+- Running it again steps one further back. A later `just zombie install` moves
   forward again as usual and replaces the installs rolled back from, so a
   rollback after it returns to the install that was live before it.
 - With no earlier install left, it says so and changes nothing.
@@ -63,18 +63,18 @@ just verify-install-paid     the same, plus asking each agent (9 model calls)
   something this checkout's install needs), it says which install and
   what it lacks, changes nothing, and exits non-zero.
 - A location rollback leaves alone (a link mAId did not write) is
-  reported and makes it exit non-zero, as `just install` does; the
+  reported and makes it exit non-zero, as `just zombie install` does; the
   agents still move.
-- The 30-day cleanup in `just install` always leaves the install before
+- The 30-day cleanup in `just zombie install` always leaves the install before
   the live one, so there is always something to roll back to after an
   install.
 
 ### Macro test script
 
-- `just verify-install` runs the initiative's Macro test steps 1-6 on
+- `just zombie verify-install` runs the initiative's Macro test steps 1-6 on
   the real machine, free (no model calls). Each step prints `PASS` or
   `FAIL` with what it saw; the run exits non-zero on any failure.
-- `just verify-install-paid` runs the same steps and also asks each agent
+- `just zombie verify-install-paid` runs the same steps and also asks each agent
   in a non-interactive session which skills it has (step 2), and whether
   the changed skill carries the second clone's marker, after the second
   install and after rollback (step 5).
@@ -116,9 +116,9 @@ profile and no model calls:
 
 ### Macro test (this machine)
 
-- `just verify-install` once, all steps PASS; then `just
-  verify-install-paid` once (inside the initiative's budget). `just
-  status` afterwards shows the install from this worktree.
+- `just zombie verify-install` once, all steps PASS; then `just
+  zombie verify-install-paid` once (inside the initiative's budget). `just
+  zombie status` afterwards shows the install from this worktree.
 - Each check has a positive pair: step 5 sees the marker after the
   second install before checking it is gone after rollback; step 6
   checks the files exist before checking they are unchanged.
@@ -137,8 +137,8 @@ profile and no model calls:
   `resources::rollback-profile` finds the generation below the live
   one, refuses it unless it has the skills, the plugin manifest and the
   browser launcher, switches with `nix profile rollback --to`, runs
-  `install-skills` and passes on its exit code. Root `just rollback`
-  calls it, as root `install` calls the resources verbs. The browser
+  `install-skills` and passes on its exit code. `just zombie rollback`
+  calls it, as `just zombie install` calls the resources verbs. The browser
   registration names the profile path, so it needs nothing more.
 - **Install drops the generations above the live one**, after its build
   succeeds and before it sets the profile, and wipes only when it added a
@@ -155,7 +155,7 @@ profile and no model calls:
   the same read-only flags the skill-test harness uses), not mAId's
   status, so the test checks what each agent reports.
 - **Step by step:**
-  1. Clone `HEAD` to a temp dir, `just install` from it, delete it.
+  1. Clone `HEAD` to a temp dir, `just zombie install` from it, delete it.
   2. claude and codex list `maid@maid`, enabled, at the profile's plugin
      version; kiro's skills link is the profile's. Paid: each agent's
      reply names every shipped skill.
@@ -170,16 +170,16 @@ profile and no model calls:
      `resources/content/skills`. No hit.
   5. Second clone, a marker line appended to one skill (uncommitted; nix
      builds the dirty tracked file),
-     `just install`, delete the clone: plugin versions change, kiro's
-     file has the marker (paid: each agent quotes it). `just rollback`
+     `just zombie install`, delete the clone: plugin versions change, kiro's
+     file has the marker (paid: each agent quotes it). `just zombie rollback`
      from this checkout: versions are step 1's, kiro's file has no marker
      (paid: each agent finds none).
   6. Record the allowlist and learned-rules files; any that is absent is
      written as a comment-only file (the launcher ignores comments, so it
-     enables nothing) and deleted at the end. `just uninstall`: neither
+     enables nothing) and deleted at the end. `just zombie uninstall`: neither
      plugin list has `maid@maid`, kiro's link is gone, the files are
-     byte-identical. Then `just install` from this checkout.
-- **The trap** runs on any exit after step 1 starts: `just install` from
+     byte-identical. Then `just zombie install` from this checkout.
+- **The trap** runs on any exit after step 1 starts: `just zombie install` from
   this checkout, delete the clones and temp homes, delete only the user-
   data files the script created.
 - **Project docs that change:** project.md Tech Stack and Deployment
@@ -188,7 +188,7 @@ profile and no model calls:
 
 ## Implementation Plan
 
-- [x] `resources::rollback-profile` and root `just rollback`, with the
+- [x] `resources::rollback-profile` and `just zombie rollback`, with the
       check of the earlier generation; `install-profile` drops generations
       rolled back from;
       `resources/tests/rollback` covering the cases.

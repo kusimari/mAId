@@ -1,5 +1,5 @@
 //! Ghost status: the ghost's view of what Claude Code has installed; zombie's
-//! view is `just status`. See the initiative spec `harness-core`, "Zombie and
+//! view is `just zombie status`. See the initiative spec `harness-core`, "Zombie and
 //! ghost on Claude Code".
 
 use crate::installed::Claude;
@@ -24,7 +24,7 @@ pub struct BringIns {
 }
 
 /// Only parts that declare themselves: a part that declares nothing is
-/// zombie's business, reported by `just status`.
+/// zombie's business, reported by `just zombie status`.
 pub fn bring_ins(claude: &ConfigDir, host: &Host) -> Result<BringIns> {
     let ghost = ghost::Ghost::from(&Claude::at(claude.clone()), None)
         .context("cannot read what Claude Code has")?;

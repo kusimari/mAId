@@ -34,7 +34,7 @@ worktree can install it, and the latest install wins.
 
 ## Experience
 
-- From any checkout or worktree, `just install` installs everything
+- From any checkout or worktree, `just zombie install` installs everything
   mAId ships (today: skills and the browser MCP server) into claude,
   kiro and codex. A new session in each finds mAId's skills, and
   where Chrome is present, the browser tools.
@@ -51,8 +51,8 @@ worktree can install it, and the latest install wins.
   agent's PATH or downloads at run time.
 - A later install from another checkout or worktree takes over, and
   one command returns to the install before it.
-- `just status` says what is installed and from which install;
-  `just uninstall` removes everything mAId installed and keeps the
+- `just zombie status` says what is installed and from which install;
+  `just zombie uninstall` removes everything mAId installed and keeps the
   user's own data (browser allowlist, learned writing rules).
 - What mAId needs from the environment (the agent CLIs, git, Chrome,
   nix) is written down, and mAId does not care how it was provided.
@@ -62,7 +62,7 @@ worktree can install it, and the latest install wins.
 Run by the ringmaster on the user's real machine, from the initiative
 branch, before it goes to `main`:
 
-1. Clone the branch to a temp dir, `just install` from the clone, then
+1. Clone the branch to a temp dir, `just zombie install` from the clone, then
    delete the clone.
 2. claude and codex list mAId in their plugin lists; kiro points at
    mAId's install. A non-interactive session in each of
@@ -76,8 +76,8 @@ branch, before it goes to `main`:
 5. Install from a second clone with one visible skill change: the
    agents see it. Return to the previous install: they see the old
    text.
-6. `just uninstall`: no agent lists mAId; the allowlist and
-   learned-rules files are untouched. Then `just install` from the
+6. `just zombie uninstall`: no agent lists mAId; the allowlist and
+   learned-rules files are untouched. Then `just zombie install` from the
    initiative worktree, to leave the machine installed.
 
 ### Result
@@ -105,7 +105,7 @@ initiative worktree.
   (home-manager owns it), never agent config mAId did not write.
 - Public repo: no internal names in any artefact.
 - Prior work: `feat/setup-as-installable` (the nix profile, the
-  browser server as a closure, `just install`/`status`/`uninstall`)
+  browser server as a closure, `just zombie install`/`status`/`uninstall`)
   is built and installed on this machine; reuse it rather than redo
   it.
 - Spend: paid skill tests are allowed, up to three full

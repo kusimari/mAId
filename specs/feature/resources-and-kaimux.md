@@ -298,7 +298,7 @@ Review Gate fires once at the end.
     `just check`, `just test`. All green.
 
 11. **End-to-end against fake $HOME.** `HOME=$(mktemp -d)
-    just deploy` → `just status` → `just undeploy`. Confirm
+    just deploy` → `just zombie status` → `just undeploy`. Confirm
     6 entries deploy, all resolve correctly.
 
 12. **Functional test loop — agents.md option (i).**

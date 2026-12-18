@@ -31,9 +31,8 @@ Part of initiative: [[harness-core]]
 
 - R1. `just zombie install|uninstall|status|rollback` work, each with an
   optional agent where the verb took one before (`rollback` turns the
-  whole profile back, so it takes none). `just install`, `just
-  uninstall`, `just status` and `just rollback` are shortcuts to them, so
-  `./install` keeps working.
+  whole profile back, so it takes none). The root has no shortcuts to
+  them; `./install` runs `just zombie install`.
 - R2. Every other zombie verb is `just zombie::<verb>` (was
   `just plain::<verb>`).
 - R3. What a person reads says "zombie" for the concept: `just ghost
@@ -57,7 +56,7 @@ The existing suites prove R5 once renamed; the string tests prove R3.
 - `ghost-in-shell/tests/rollback`, which greps `zombie   reused` and
   the zombie status line.
 - `nix build .#default .#ghost`.
-- In a temp HOME: `just zombie status`, `just install --help` (just's
+- In a temp HOME: `just zombie status`, `just zombie install --help` (just's
   own `--usage` form for the recipe) and `just ghost status`.
 - A classified grep for `plain`: every hit left is the ordinary word or
   history (list below).

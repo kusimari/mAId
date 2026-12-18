@@ -47,11 +47,11 @@ Part of initiative: [[my-harness]]
 
 ## Requirements
 
-- `just install` (and `just install kiro`) registers `chrome-devtools`
+- `just zombie install` (and `just zombie install kiro`) registers `chrome-devtools`
   for kiro with no extra argument. kiro is skipped only when `kiro-cli`
   is not on PATH or there is no graphical Chrome, as for claude and
   codex, or when `jq` is not on PATH (the skip names it).
-- The kiro sub-agent argument is gone from `just install`, `uninstall`,
+- The kiro sub-agent argument is gone from `just zombie install`, `uninstall`,
   `status` and the `*-browser-mcp` verbs. The attended browser test runs
   kiro's default agent, or the agent named with `--kiro-agent`.
 - Any other server in kiro's global MCP config, and any other key in
@@ -61,11 +61,11 @@ Part of initiative: [[my-harness]]
   mAId's launcher is not mAId's: install leaves it as it is and records
   the server as skipped, "not mAId's"; uninstall leaves it too; status
   says it is not mAId's.
-- `just uninstall` removes mAId's entry even when `kiro-cli` is no longer
+- `just zombie uninstall` removes mAId's entry even when `kiro-cli` is no longer
   on PATH.
 - An install that is interrupted never leaves kiro's global config half
   written, and a symlinked config stays a symlink with its file's mode.
-- `just uninstall` removes `chrome-devtools` from kiro's global config
+- `just zombie uninstall` removes `chrome-devtools` from kiro's global config
   only when it is mAId's, and nothing else. With no config file, it
   creates none.
 - A kiro global config that is not valid JSON is left as it is: install
@@ -73,7 +73,7 @@ Part of initiative: [[my-harness]]
   uninstall leaves the file and the part list alone.
 - A key the user set on mAId's entry (such as `disabled`) survives
   install.
-- `just status` reports kiro's registration from the global config.
+- `just zombie status` reports kiro's registration from the global config.
 - The kiro sub-agent argument has no replacement or compatibility form.
 - The part list's kiro entry is `{kind: mcp, name: chrome-devtools}` with
   no scope, or the same with a fixed, path-free `skipped` reason.
@@ -119,7 +119,7 @@ PATH. The stub `kiro-cli` writes a marker if anything runs it. It drives
 9. Uninstall over that entry leaves the file byte-identical. Breaks if
    uninstall removes by name alone.
 10. The stub `kiro-cli` was never run.
-11. `just status --whole kiro` reports `chrome-devtools` present after
+11. `just zombie status --whole kiro` reports `chrome-devtools` present after
     install. Breaks if the entry is recorded where whole-status does not
     read it.
 12. With no `kiro-cli` on PATH, uninstall removes mAId's entry (seen

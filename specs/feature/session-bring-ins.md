@@ -51,7 +51,7 @@ Part of initiative: [[harness-core]]
     `[personal, own]`, while mAId's plugin is placed on Claude Code.
 - `personal-memory` is **ready** when its store is there, and **not ready**
   with "store at `<path>` not there" when it is not; it is no longer
-  **undeclared**. `just status --whole` reports the same.
+  **undeclared**. `just zombie status --whole` reports the same.
 - With no store set, `personal-memory` is not in the genome at all, as
   today (nothing registered, nothing recorded).
 - mAId's part list records `personal-memory` with its source as the memory

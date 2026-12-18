@@ -54,7 +54,7 @@ pub fn usage(msg: impl Into<String>) -> anyhow::Error {
 // ─────────────────────────────────────────────────────────────────
 // Registry — the deployment manifest.
 //
-// The job: `just install` builds the skills into the mAId profile (see
+// The job: `just zombie install` builds the skills into the mAId profile (see
 // `profile_dir`). claude and codex install them as a plugin with their
 // own CLI (`PLUGIN_AGENTS`; see place.rs `Plugins`). The rest have no
 // such command and discover skills under their own home dir (kiro
@@ -329,7 +329,7 @@ pub fn repo_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-/// The mAId profile: the nix profile `just install` builds into and every
+/// The mAId profile: the nix profile `just zombie install` builds into and every
 /// agent's links point at. The Justfile owns where it is and passes it in.
 pub fn profile_dir() -> Result<PathBuf> {
     let raw = std::env::var("MAID_PROFILE")

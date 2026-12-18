@@ -10,7 +10,7 @@
 Split mAId's install in two on Claude Code. mAId is a monorepo of
 personal parts: zombie resources, ghost bring-ins, zombie tooling (simple
 wiring) and ghost tooling (install, wire, hook). **Zombie** (`zombie/`, `just
-install`) installs the AI resources (skills, agents, servers, plugins) into
+zombie install`) installs the AI resources (skills, agents, servers, plugins) into
 each base harness: the one place that manages what is installed, knowing
 nothing of the ghost, a zombie with good tools. **The ghost**
 (`ghost-in-shell/shell/claude`, `just ghost install`) sees those resources
@@ -121,7 +121,7 @@ spec section it maps to.
 ## The two installs
 
 ```
-             ZOMBIE (just install)                         GHOST  (just ghost install)
+             ZOMBIE (just zombie install)                         GHOST  (just ghost install)
  build      cargo build -p zombie                         cargo build -p shell-claude --bin ghost-claude
  package    zombie install --prefix P                     ghost-claude install --prefix P
             validate resources/; stage target/stage/zombie; validate its plugin; stage target/stage/ghost;
@@ -173,7 +173,7 @@ Verbs, each a shortcut over one Rust command run from the checkout:
 
 | Verb | Does |
 |---|---|
-| `just install`, `uninstall`, `status`, `rollback` | zombie, as today; `just status` reports what zombie installed, each item still there, registered and runnable |
+| `just zombie install`, `uninstall`, `status`, `rollback` | zombie, as today; `just zombie status` reports what zombie installed, each item still there, registered and runnable |
 | `just ghost install` | `ghost-claude validate`; its profile; the reuse check, and zombie's install when it fails; place its plugin; write its record |
 | `just ghost uninstall` | remove what its record names, then its profile and `<state>/shells/`; zombie untouched |
 | `just ghost on [user\|project\|local]` | `claude plugin enable ghost@ghost-in-shell --scope …` (default user) |
@@ -183,7 +183,7 @@ Verbs, each a shortcut over one Rust command run from the checkout:
 
 ## Requirements
 
-- R1. `just install` alone gives Claude Code mAId's skills, MCP servers,
+- R1. `just zombie install` alone gives Claude Code mAId's skills, MCP servers,
   vendor plugins and settings, with no genome, no prefix and no hooks.
   `claude plugin validate --strict` passes on the `maid` plugin.
 - R2. With the ghost installed, every Claude Code session gets the genome
@@ -196,16 +196,16 @@ Verbs, each a shortcut over one Rust command run from the checkout:
 - R4. `just ghost off` and `on` switch the ghost for every session, one
   project, or (with `--settings`) one launch, with no reinstall.
 - R5. `just ghost uninstall` leaves zombie whole: its plugin, servers,
-  settings and record unchanged. `just uninstall` with the ghost installed
+  settings and record unchanged. `just zombie uninstall` with the ghost installed
   removes zombie; `ghost status` then says mAId's plugin is not installed
-  and that `just install` or `just ghost install` puts it back.
+  and that `just zombie install` or `just ghost install` puts it back.
 - R6. `just ghost rollback` returns the ghost to its previous install and
-  leaves zombie; `just rollback` does the same for zombie. A generation
+  leaves zombie; `just zombie rollback` does the same for zombie. A generation
   missing what the agents are pointed at is refused.
-- R7. With no nix on PATH, `just install` and `just ghost install` work
+- R7. With no nix on PATH, `just zombie install` and `just ghost install` work
   through cargo into a real profile dir; only rollback is missing, and it
   says why.
-- R8. `just status` reports what zombie installed and whether each item is
+- R8. `just zombie status` reports what zombie installed and whether each item is
   still there, registered and runnable, with no bring-ins; `just ghost
   status` reports the same items as the ghost sees them (declared,
   persona, bound, ready) and what the verbs table says, including each
@@ -217,7 +217,7 @@ Verbs, each a shortcut over one Rust command run from the checkout:
 - R10. codex and kiro get zombie as today, less the reflect skill (the
   ghost's).
 - R11. A `my-harness` declaration that is wrong fails `just ghost install`
-  and `just ci`, not `just install`; `just install` refuses only what a
+  and `just ci`, not `just zombie install`; `just zombie install` refuses only what a
   resource's own standard refuses.
 - R12. Each pinned piece from another repo that zombie installs
   (pensieve, the vendor plugins) is in zombie's record with its repo and

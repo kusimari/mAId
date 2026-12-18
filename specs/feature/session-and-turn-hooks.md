@@ -184,7 +184,7 @@ Each names the change that would break it, and runs in temp dirs only.
   Run it after any change to the adapter, the hooks or the plugin manifest.
 - `nix develop -c resources/tests/rollback` gains: the profile's plugin has
   `hooks/claude.json` and `claude-mcp.json` naming the profile build's core,
-  a start hook answers, and `just rollback` refuses a generation with
+  a start hook answers, and `just zombie rollback` refuses a generation with
   everything but `bin/maid-core`.
 
 ### Paid (4 granted of the initiative's 30)
@@ -297,7 +297,7 @@ passes a manifest with `"hooks": "./hooks/claude.json"` and `"mcpServers":
 - `claude-mcp.json`: server `my-harness`, `<core> mcp` (slice 6).
 - The Claude manifest gains `hooks` and, in slice 6, `mcpServers`; its
   `extensions["my-harness"]` is unchanged. The codex manifest is unchanged.
-`just rollback` adds `bin/maid-core` to what a generation must have.
+`just zombie rollback` adds `bin/maid-core` to what a generation must have.
 
 **The work record** (`record.rs`). Contract field `record`, optional, on a
 turn bring-in, read in every slot as `rules` is: one or more `<file

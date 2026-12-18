@@ -42,19 +42,19 @@ Part of initiative: [[my-harness]]
 
 ## Requirements
 
-- After `just install`, a Claude Code session in default (manual) mode
+- After `just zombie install`, a Claude Code session in default (manual) mode
   reads any file under mAId's plugin (every skill's `SKILL.md` and the
   modules beside it) without asking. A file of the marketplace outside
   mAId's plugin still asks.
 - Install adds the grant only when it is not there. If the identical
   grant is already there (put by hand), install adopts it: it says
   `already present, adopted` and from then on treats it as its own.
-- `just uninstall` removes the grant when mAId placed or adopted it,
+- `just zombie uninstall` removes the grant when mAId placed or adopted it,
   and nothing else in Claude's settings. Any other entry beside it (the
   user's own, a different path, a broader rule) is kept on install and
   uninstall.
 - With claude not on PATH, install writes nothing and says so.
-- `just status --whole` lists the grant for claude as present, or
+- `just zombie status --whole` lists the grant for claude as present, or
   missing once someone removes it by hand.
 
 ## Test Strategy
@@ -77,7 +77,7 @@ Part of initiative: [[my-harness]]
   on PATH): install then uninstall leaves settings.json as it was, the
   part list holds both settings, whole-status reads present then missing.
   `main.rs`'s wiring is exercised by `resources/tests/rollback` and `just
-  verify-install`, which run the real install.
+  zombie verify-install`, which run the real install.
 - Evidence already run for the design (temp HOME, default mode, real
   claude 2.1.296, 4 paid runs): see Session Log.
 

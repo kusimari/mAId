@@ -23,8 +23,8 @@ _default:
     @{{ just_executable() }} -f {{ quote(source_file()) }} --list --unsorted
 
 # ── the zombie verbs ─────────────────────────────────────────────
-# `just install`, `just uninstall`, `just status` and `just rollback` are
-# their shortcuts.
+# The mode's own commands: the root Justfile has none of its own, and
+# `./install` runs `just zombie install`.
 
 # The latest install takes over links an older mAId install left
 # (including checkout links from before the profile) and updates the
@@ -79,6 +79,18 @@ rollback:
     {{ self }} status-profile
     exit $rc
 
+# The installable Macro test against this machine's real install, free.
+[confirm("This reinstalls mAId several times and leaves no earlier install to roll back to. Continue? (y/N)")]
+[no-cd]
+verify-install:
+    {{ quote(parent_directory(justfile_directory()) / "zombie/tests/verify-install") }}
+
+# The same, also asking claude, kiro and codex what they see (9 model calls).
+[confirm("This reinstalls mAId several times, leaves no earlier install to roll back to, and costs API credits (9 model calls). Continue? (y/N)")]
+[no-cd]
+verify-install-paid:
+    {{ quote(parent_directory(justfile_directory()) / "zombie/tests/verify-install") }} --ask-agents
+
 # ── the steps ────────────────────────────────────────────────────
 
 # Validate the checkout's resources and build them into the mAId profile:
@@ -97,7 +109,7 @@ uninstall-profile:
 # store path nix would build now equals the one installed.
 [no-cd]
 _profile-is-current:
-    @want=$(nix eval --raw "{{ justfile_directory() }}#default.outPath") || { echo "cannot evaluate this checkout's flake" >&2; exit 1; }; [ "$want" = "$(readlink -f "$MAID_PROFILE")" ] || { echo "the installed profile is not this checkout's build; run: just install (or use verify-skills-isolated)" >&2; exit 1; }
+    @want=$(nix eval --raw "{{ justfile_directory() }}#default.outPath") || { echo "cannot evaluate this checkout's flake" >&2; exit 1; }; [ "$want" = "$(readlink -f "$MAID_PROFILE")" ] || { echo "the installed profile is not this checkout's build; run: just zombie install (or use verify-skills-isolated)" >&2; exit 1; }
 
 # Report which generation the profile is on, and its store path.
 [no-cd]
@@ -128,7 +140,7 @@ uninstall-skills agent="" *FLAGS:
 status-skills agent="":
     {{ zombie }} status {{ if agent != "" { "--agent " + agent } else { "" } }}
 
-# Check every part's list against each harness (optionally one); see `just status --whole`.
+# Check every part's list against each harness (optionally one); see `just zombie status --whole`.
 [no-cd]
 status-whole agent="":
     {{ zombie }} whole {{ if agent != "" { "--agent " + agent } else { "" } }}
@@ -220,10 +232,12 @@ verify-skills-dry name="":
 # claude as `personal-memory` and turns Claude's own automatic memory off;
 # it never creates or writes the store.
 
+# A relative path is taken from where you ran just, not the checkout;
+# install registers the store's server.
 # Set mAId's personal memory store (an existing checkout).
 [no-cd]
 set-memory-store path:
-    {{ zombie }} memory set-store {{ quote(path) }}
+    {{ zombie }} memory set-store {{ quote(if path =~ '^/' { path } else { invocation_directory() / path }) }}
 
 # Report the store, its server on claude, and Claude's own memory.
 [no-cd]
