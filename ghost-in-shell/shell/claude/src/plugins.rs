@@ -3,12 +3,12 @@
 //! `harness-core`, "Installing and wiring".
 
 use anyhow::{anyhow, bail, Context, Result};
-use plain::claude_config::ConfigDir;
-use plain::shared::{claude_env, find_on};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use zombie::claude_config::ConfigDir;
+use zombie::shared::{claude_env, find_on};
 
 pub struct Cli {
     pub config: ConfigDir,

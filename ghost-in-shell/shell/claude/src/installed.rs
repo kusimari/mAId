@@ -7,7 +7,6 @@ mod records;
 mod servers;
 
 use ghost::installed::{Installed, Listing};
-use plain::claude_config::ConfigDir;
 pub use records::enabled;
 use records::Records;
 #[cfg(test)]
@@ -20,6 +19,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+use zombie::claude_config::ConfigDir;
 
 pub struct Claude {
     pub config: Option<ConfigDir>,

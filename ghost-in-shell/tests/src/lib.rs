@@ -185,7 +185,7 @@ pub fn adapter_declaration() -> serde_json::Value {
     manifest["extensions"]["ghost-in-shell"].clone()
 }
 
-/// mAId's plugin laid out as plain stages it, at `at`: the Claude manifest
+/// mAId's plugin laid out as zombie stages it, at `at`: the Claude manifest
 /// with its repository, the person's skills, and the server declarations
 /// and overlays it ships.
 pub fn maid_plugin(at: &Path) -> PathBuf {

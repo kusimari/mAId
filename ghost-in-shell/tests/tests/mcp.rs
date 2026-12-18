@@ -259,7 +259,7 @@ fn a_tool_call_that_names_a_session_is_for_that_session() {
     );
 }
 
-/// A HOME whose Claude Code has mAId's memory as plain installs it: the
+/// A HOME whose Claude Code has mAId's memory as zombie installs it: the
 /// shipped declaration in a plugin, the real memory server registered on a
 /// store, and the fixture session.
 fn memory_home() -> TempDir {

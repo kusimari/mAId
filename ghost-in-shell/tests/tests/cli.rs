@@ -215,7 +215,7 @@ fn tree(dir: &Path) -> Vec<(std::path::PathBuf, String)> {
 }
 
 /// `ghost-claude install --dry-run` from this checkout, with `h` as HOME,
-/// the env plain's Justfile sets, and no nix or claude on PATH.
+/// the env zombie's Justfile sets, and no nix or claude on PATH.
 fn dry_run(h: &Path) -> Output {
     let state = h.join(".local/state");
     Command::new(ghost_in_shell_tests::core())
@@ -232,7 +232,7 @@ fn dry_run(h: &Path) -> Output {
         .unwrap()
 }
 
-/// A HOME as `setup` makes it, with the memory-store file plain reads.
+/// A HOME as `setup` makes it, with the memory-store file zombie reads.
 fn install_home() -> TempDir {
     let home = setup();
     let h = home.path();
@@ -253,8 +253,9 @@ fn ghost_install_dry_run_says_what_it_would_do_and_writes_nothing() {
     let profile = state.join("maid/ghost/profile");
     for line in [
         format!("(dry-run) profile  {}: a new generation with ghost ", profile.display()),
-        "(dry-run) plain    mAId's plugin is at no version, this checkout's is ".into(),
-        "would install plain from this checkout for every agent (claude, kiro, codex, agy)".into(),
+        "(dry-run) zombie   mAId's plugin is at no version, this checkout's is ".into(),
+        "would install zombie mode from this checkout for every agent (claude, kiro, codex, agy)"
+            .into(),
         "(dry-run) claude   plugin ghost@ghost-in-shell 1.0.0-".into(),
         format!("at {}/share/ghost/marketplace (not installed)", profile.display()),
         format!("(dry-run) record   {}/install-records/ghost.json", state.display()),

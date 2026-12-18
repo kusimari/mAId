@@ -9,11 +9,11 @@ use infusion::call::Where;
 use infusion::experience::source::{Located, SessionSource};
 use infusion::experience::{Bundle, Who};
 use infusion::expression::delivery::check_id;
-use plain::claude_config::project_dir_name;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use zombie::claude_config::project_dir_name;
 
 pub const DEFAULT: &str = "claude-code";
 

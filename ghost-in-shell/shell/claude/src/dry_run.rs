@@ -3,20 +3,20 @@
 //! builds the packages as install does, to learn their versions.
 
 use crate::install::{
-    not_foreign, plain_env, this_checkouts_ghost, this_checkouts_plain, validate, Setup, RECORD,
+    not_foreign, this_checkouts_ghost, this_checkouts_zombie, validate, zombie_env, Setup, RECORD,
 };
 use crate::package::{self, MARKETPLACE, MARKETPLACE_DIR, PLUGIN_ID};
 use crate::reuse;
 use anyhow::{bail, Result};
 use ghost::installed::{Installed, Kind};
-use plain::shared::Agent;
 use std::path::PathBuf;
+use zombie::shared::Agent;
 
 pub fn dry_run(s: &Setup) -> Result<u8> {
     validate(s)?;
-    plain_env()?;
+    zombie_env()?;
     not_foreign(recorded_marketplace(s))?;
-    let nix = plain::shared::find_on(s.path.as_deref(), "nix");
+    let nix = zombie::shared::find_on(s.path.as_deref(), "nix");
     if nix.is_none() && std::fs::symlink_metadata(&s.profile).is_ok_and(|m| m.is_symlink()) {
         bail!(
             "{} is a nix profile and nix is not on PATH; put nix on PATH, or remove the profile",
@@ -26,7 +26,7 @@ pub fn dry_run(s: &Setup) -> Result<u8> {
     let ghost = this_checkouts_ghost(s)?;
     let say = |what: &str, text: String| println!("(dry-run) {what:<8} {text}");
     say("profile", profile(s, &ghost));
-    say("plain", plain(s)?);
+    say("zombie", zombie(s)?);
     say("claude", claude(s, &ghost)?);
     say("record", s.records.join(format!("{RECORD}.json")).display().to_string());
     println!("nothing written");
@@ -42,13 +42,13 @@ fn profile(s: &Setup, ghost: &str) -> String {
     format!("{}: {what}", s.profile.display())
 }
 
-fn plain(s: &Setup) -> Result<String> {
+fn zombie(s: &Setup) -> Result<String> {
     let every: Vec<&str> = Agent::ALL.iter().map(|a| a.name()).collect();
     let install = format!(
-        "would install plain from this checkout for every agent ({}): its profile, each agent where plain's own install puts it, and the browser server",
+        "would install zombie mode from this checkout for every agent ({}): its profile, each agent where the zombie install puts it, and the browser server",
         every.join(", ")
     );
-    Ok(reuse::check(&s.installed(), &this_checkouts_plain(s)?)?.said(&install))
+    Ok(reuse::check(&s.installed(), &this_checkouts_zombie(s)?)?.said(&install))
 }
 
 fn claude(s: &Setup, ghost: &str) -> Result<String> {

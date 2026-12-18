@@ -5,13 +5,13 @@
 //! case's records name are written `@RUN@`, for the run dir.
 
 use ghost::environment::Host;
-use plain::claude_config::ConfigDir;
 use serde_json::Value;
 use shell_claude::status::bring_ins;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use tempfile::TempDir;
+use zombie::claude_config::ConfigDir;
 
 #[test]
 fn every_ghost_status_case() {

@@ -128,7 +128,7 @@ pub enum Cmd {
 pub enum Verb {
     /// Check every `ghost-in-shell` declaration in the checkout's resources and the ghost's plugin.
     Validate(Checkout),
-    /// Install the ghost: its profile, plain's install when Claude Code
+    /// Install the ghost: its profile, zombie's install when Claude Code
     /// does not have this checkout's, its plugin, its record. With
     /// `--prefix`: only the package, into that dir (a new or empty dir, or
     /// an earlier install of it, which is replaced whole).
@@ -144,7 +144,7 @@ pub enum Verb {
         #[arg(long, conflicts_with = "prefix")]
         dry_run: bool,
     },
-    /// Remove the ghost's plugin, profile and record; plain stays.
+    /// Remove the ghost's plugin, profile and record; zombie stays.
     Uninstall(Checkout),
     /// Switch the ghost on at a scope (user, project or local).
     On {
@@ -158,7 +158,7 @@ pub enum Verb {
     },
     /// The ghost's install and what it sees, from here.
     Status(Checkout),
-    /// The ghost's profile one generation back; plain stays.
+    /// The ghost's profile one generation back; zombie stays.
     Rollback(Checkout),
 }
 

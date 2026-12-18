@@ -1,5 +1,5 @@
 //! The ghost's rollback: its profile one generation back, its plugin brought
-//! to that generation, plain untouched. See the initiative spec
+//! to that generation, zombie untouched. See the initiative spec
 //! `harness-core`, "Installing and wiring".
 
 use crate::install::{place, revision_warning, Setup};

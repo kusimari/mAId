@@ -1,14 +1,14 @@
-//! The ghost's uninstall, plain left whole: its plugin and marketplace go
+//! The ghost's uninstall, zombie left whole: its plugin and marketplace go
 //! whether or not a record names them, since an install that stopped partway
-//! placed them first. See the initiative spec `harness-core`, "Plain, then
+//! placed them first. See the initiative spec `harness-core`, "Zombie, then
 //! the ghost".
 
 use crate::install::Setup;
 use crate::package::{MARKETPLACE, MARKETPLACE_DIR, PLUGIN_ID};
 use anyhow::Result;
-use plain::record::{self, What};
-use plain::shared::Agent;
 use std::fs;
+use zombie::record::{self, What};
+use zombie::shared::Agent;
 
 pub fn uninstall(s: &Setup) -> Result<u8> {
     let placed = record::placed(&s.record(), Agent::Claude)?;

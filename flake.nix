@@ -1,5 +1,5 @@
 {
-  description = "mAId - the dev shell (rust toolchain, just), the pinned runtimes, and the plain and ghost packages each built by its own Rust install";
+  description = "mAId - the dev shell (rust toolchain, just), the pinned runtimes, and the zombie and ghost packages each built by its own Rust install";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -66,8 +66,8 @@
             ./ghost-in-shell/shell/claude/src
             ./ghost-in-shell/tests/Cargo.toml
             ./ghost-in-shell/tests/src
-            ./plain/Cargo.toml
-            ./plain/src
+            ./zombie/Cargo.toml
+            ./zombie/src
             ./kaimux/Cargo.toml
             ./kaimux/src
           ];
@@ -81,19 +81,19 @@
           cargoBuildFlags = flags;
           doCheck = false;
         };
-        plain-bin = bin "plain" [ "-p" "plain" "--bin" "plain" ];
+        zombie-bin = bin "zombie" [ "-p" "zombie" "--bin" "zombie" ];
         ghost-bin = bin "ghost-claude" [ "-p" "shell-claude" "--bin" "ghost-claude" ];
       in
       {
         packages = {
-          inherit chrome-devtools-mcp plain-bin ghost-bin;
+          inherit chrome-devtools-mcp zombie-bin ghost-bin;
 
-          # Plain's package, as `just install` puts it in the mAId profile:
+          # Zombie's package, as `just install` puts it in the mAId profile:
           # the plugin marketplace claude and codex install from, the skills
           # kiro and agy link at, the browser launcher and the runtimes.
-          # Built by plain's own install; nix only gives it the inputs.
+          # Built by zombie's own install; nix only gives it the inputs.
           default = pkgs.runCommand "maid" { } ''
-            ${plain-bin}/bin/plain install --prefix $out --resources ${./resources} \
+            ${zombie-bin}/bin/zombie install --prefix $out --resources ${./resources} \
               --runtime pensieve=${pensieveServer}/bin/pensieve \
               --runtime chrome-devtools-mcp=${chrome-devtools-mcp}/bin/chrome-devtools-mcp
           '';

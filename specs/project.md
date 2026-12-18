@@ -19,7 +19,10 @@ verbs (see Architecture). One canonical set of resources, many
 consumer surfaces. mAId also ships the core that makes those resources
 a ghost in each shell, built so any base harness launched plain acts
 like me and gets better from use, through its own extension points,
-never a wrapper; today only Claude Code carries it. Apps that ship
+never a wrapper; today only Claude Code carries it. So mAId has two
+modes: **zombie mode** registers its resources with any agent, which
+runs as its vendor shipped it (`just install`); **ghost mode** infuses
+the harness (`just ghost install`). Apps that ship
 binaries (today: future `kaimux/`, the agent-orch successor) live as
 sibling workspace members with their own native cargo verbs.
 
@@ -43,7 +46,7 @@ Three parts at the top level:
      fires. `SKILL.md` stays the only validated and discovered
      file; modules ride along because a skill is installed as a whole
      *directory* (copied into the plugin, or linked), so adding one
-     needs no plain change.
+     needs no zombie change.
      This is how an always-on file stays lean as a workflow grows:
      new phase-specific rules land in a module, not in the file
      loaded every session. `kdevkit` is the worked example
@@ -65,7 +68,7 @@ Three parts at the top level:
      it a **safety floor** — limits the dispatched skill cannot widen
      by asking, since a role it fills may be resolved from content it
      doesn't control.
-  2. **Tooling** (`plain/`) — Rust crate
+  2. **Tooling** (`zombie/`) — Rust crate
      organised as the pipeline it performs: validate content,
      check each skill in isolation, install into each agent (plugin
      or `$HOME` symlinks), then smoke-test what is deployed. One file per
@@ -92,23 +95,23 @@ Three parts at the top level:
      whole pipeline is what is genuinely shell — a fixture's
      `--- setup ---` / `--- assert ---` blocks, executed by the runner.
   3. **Verbs** (Justfile recipes that use the tooling) —
-     `just plain::install-skills`, `…::uninstall-skills`,
+     `just zombie::install-skills`, `…::uninstall-skills`,
      `…::status-skills`, `…::check-skills`, `…::smoke-skills`,
      `…::verify-skills` (both stages; single-fixture:
-     `just plain::verify-skills-one <name>`).
+     `just zombie::verify-skills-one <name>`).
      Every verb follows the `<action>-<resource-kind>` pattern and
      takes an optional coding-agent selector (`claude|kiro|codex`;
      omit for all three). These are how a human or another tool
      consumes the
      tooling.
-- **`plain/`** — the plain installer (crate and bin `plain`): validates
+- **`zombie/`** — the zombie installer (crate and bin `zombie`): validates
   the resources, stages them into a package, keeps its profile, places
   them on each agent and records what it placed. It uses nothing of the
   ghost. `just install|uninstall|status|rollback`.
 - **`ghost-in-shell/`** — the core, laid out as the concept: the crates
   `ghost` (what forms the ghost), `infusion` (the five entry points) and
   `shell/claude` (the wiring into Claude Code: it builds `ghost-claude`,
-  holds the ghost's own plugin, and installs it over plain's with `just
+  holds the ghost's own plugin, and installs it over zombie's with `just
   ghost install|uninstall|on|off|status|rollback`), beside one tests
   crate. See the initiative spec `harness-core`, "System design", and
   "My harness" below.
@@ -127,10 +130,10 @@ Both halves are members of one cargo workspace at the
 root, so `cargo build --workspace` covers everything.
 
 **Registry** lives inline at the top of
-`plain/src/shared.rs`: `REGISTRY`, a slice of
+`zombie/src/shared.rs`: `REGISTRY`, a slice of
 `(home_subpath, source_subpath, kind, agent)` tuples for the linked
 agents, and `PLUGIN_AGENTS` for the plugin ones (with where each
-one's pre-plugin links lived, which install reaps), and `plain::external::VENDORS` for
+one's pre-plugin links lived, which install reaps), and `zombie::external::VENDORS` for
 the vendor marketplaces mAId registers with the plugin ones. The
 authoritative manifest for what gets installed where. The
 `agent` tag is what lets install/uninstall/status be scoped
@@ -141,13 +144,13 @@ expected `$HOME` paths as registry entries, not rewriting
 content. Content stays tool-agnostic; the registry translates
 it into each tool's expected layout.
 
-**Install = a profile, then links.** `just install` (one verb, `plain
+**Install = a profile, then links.** `just install` (one verb, `zombie
 setup`: the profile, then each agent placed and recorded, then the browser
 server; a step that fails is said and the rest still runs) builds the
 checkout into the mAId profile (`${XDG_STATE_HOME:-~/.local/state}/maid/profile`,
-set in `plain/env.just`) with `plain profile install`. With `nix` on PATH
+set in `zombie/env.just`) with `zombie profile install`. With `nix` on PATH
 that is the flake's `default` package as a new generation, the package
-built by plain's own `plain install --prefix $out` (nix only hands it the
+built by zombie's own `zombie install --prefix $out` (nix only hands it the
 resources and the pinned runtimes); without nix the same staging into a
 real profile dir, with the runtimes PATH has, and no rollback. Either
 way the package holds the skills under
@@ -171,8 +174,8 @@ manifest names (the manifest, `hooks`, `mcpServers`) that resolves outside
 the marketplace dir as resolved, so a dir of links loses the hooks; it
 records the path as given, so the profile link still moves it to each
 generation, a rollback included.
-The plugin's version is a hash of its content, computed by plain's
-staging (`plain::stage`, a sha256 over the plugin's paths and bytes), so
+The plugin's version is a hash of its content, computed by zombie's
+staging (`zombie::stage`, a sha256 over the plugin's paths and bytes), so
 a nix build and a cargo one of the same tree agree; both CLIs cache by version and only compare for change, so an
 install updates exactly when content changed (claude reads the
 marketplace live; codex reads its cached copy, so install must run
@@ -207,18 +210,18 @@ the flake's `ghost` package, or a dir without nix) holding `bin/ghost-claude`
 and its plugin `ghost@ghost-in-shell` (the adapter's declaration, the
 hooks, the MCP config, the reflect skill, the reflector), each
 `@ghost-claude@` filled with that profile's binary. Then the reuse check:
-it reads what Claude Code has (through the adapter, never plain's record)
-and reuses plain when `maid@maid` is installed and at the version this
-checkout's plain install would build (with nix, the flake's `default`);
+it reads what Claude Code has (through the adapter, never zombie's record)
+and reuses zombie when `maid@maid` is installed and at the version this
+checkout's zombie install would build (with nix, the flake's `default`);
 one the person turned off is reused as it is and never re-enabled, and the
 ghost says "mAId's plugin is disabled; its skills are off" there, in
 `ghost status` and on the genome's environment lines. Otherwise it says
-which and runs plain's install through `plain` as a library. Then it adds the
+which and runs zombie's install through `zombie` as a library. Then it adds the
 marketplace at the profile and installs or updates the plugin, reads it
 back, and writes its own record (`install-records/ghost.json`, with the
 version of mAId's plugin it was installed with). `just ghost install
 --dry-run` prints each of those steps and where (the profile and the
-ghost's version, plain reused or installed for every agent, the plugin
+ghost's version, zombie reused or installed for every agent, the plugin
 and its marketplace dir, the record) and writes nothing: it reads Claude
 Code's records without running `claude`, and with nix builds this
 checkout's packages for their versions (the nix store only). `just ghost on|off
@@ -230,17 +233,17 @@ installed with, each bring-in as the ghost sees it, each Claude Code record
 not understood, and what waits; `just ghost rollback` moves the ghost's
 profile alone; `just ghost uninstall` removes what its record names, its
 profile and `<state>/shells/`, names the project and local settings that
-still switch it (Claude Code leaves them), and leaves plain whole. Nothing refuses on a
+still switch it (Claude Code leaves them), and leaves zombie whole. Nothing refuses on a
 revision mismatch, and the genome does not mention it.
 
 **Claude's config dir.** Every `~/.claude/…` and `~/.claude.json` path in
 this file is Claude Code's default. With `CLAUDE_CONFIG_DIR` set, Claude
 Code (checked on 2.1.314) keeps all of it in that dir, `.claude.json`
 included, and reads nothing from `~/.claude`; empty is unset. One resolver,
-`plain::claude_config::ConfigDir`, places those paths for plain and the
-core alike. plain resolves it once, in `main`, and passes it as a
+`zombie::claude_config::ConfigDir`, places those paths for zombie and the
+core alike. zombie resolves it once, in `main`, and passes it as a
 value: nothing deeper reads the variable, so a test with a temp HOME can
-never reach a config dir the shell sets. Every `claude` plain starts
+never reach a config dir the shell sets. Every `claude` zombie starts
 gets the variable exactly as the value has it, removed when unset
 (`shared::claude_env`). Claude Code writes its MCP logs under
 `$XDG_CACHE_HOME`, not its config dir. The one path left at HOME is the
@@ -273,7 +276,7 @@ body. That memory is its temporary tier; its permanent home is its own
 checked-in text, reached by the move a reflection offers (Adaptation).
 Its older files in its dir under mAId's config dir,
 `${XDG_CONFIG_HOME:-~/.config}/maid/writing-style/` (`MAID_CONFIG` in
-`plain/Justfile`), `learned.md` (`## Learned rules`) and `promoted.md`
+`zombie/Justfile`), `learned.md` (`## Learned rules`) and `promoted.md`
 (`## Promoted rules`), are the user's data: still read and applied, never
 written or deleted, and their rules go with that move. They are its
 optional config keys `learned` and `promoted`, which install binds to those
@@ -282,7 +285,7 @@ The skill reads them only at the paths the genome names for those keys,
 and no skill text carries a default location (a content test holds it). No
 skill tells the runtime to find, read or edit a checkout; content
 validation fails a skill file that says `resources/`, "mAId
-checkout", `just install` or `just plain::`. Changing a shipped body is
+checkout", `just install` or `just zombie::`. Changing a shipped body is
 a maintainer action, an edit under `resources/` and `just install`,
 never a runtime one. So install adds `Edit(/<config dir>/<skill>/**)` to
 `permissions.allow` in `~/.claude/settings.json` for each skill in
@@ -305,7 +308,7 @@ write rules a later session loads, so at session start writing-style says
 how many saved rules apply and quotes the newest three.
 
 **Bring-ins (claude, codex).** A vendor's plugin marketplace mAId
-brings in is a `VENDORS` row in `plain::external`: the name both CLIs list
+brings in is a `VENDORS` row in `zombie::external`: the name both CLIs list
 it under, its public git source, a commit, the plugins to install from
 it, and the commands its skills run. Install registers it and installs
 the plugins through each CLI, after mAId's own plugin, so a failure there
@@ -360,9 +363,9 @@ re-auth. Its shape differs from skills in two ways:
   chrome-devtools-mcp and its Node) is a closure in the mAId
   profile. This is why the registry
   above can't express it — registration is a runnable command,
-  not a symlink — so it lives in `plain::browser-mcp-*`
+  not a symlink — so it lives in `zombie::browser-mcp-*`
   Just verbs (shell over each harness's MCP CLI), keeping the
-  Rust plain installer pure-symlink.
+  Rust zombie installer pure-symlink.
 - **Kiro's registration is a direct edit.** `kiro-cli mcp add`
   needs a login and writes every other server back through its own
   struct, dropping keys it does not know, so `manage` sets mAId's
@@ -447,7 +450,7 @@ The rules every part follows, so that parts add up and never fight:
    the ghost never reads it.
 5. Setup is idempotent and assumes nothing about other parts.
 
-**The install record.** Each package's plain installer keeps one file,
+**The install record.** Each package's zombie installer keeps one file,
 `${XDG_STATE_HOME:-$HOME/.local/state}/install-records/<package>.json`
 (`INSTALL_RECORDS` names the folder), that says what it placed on each
 agent, so its uninstall removes exactly that and status can check it.
@@ -529,7 +532,7 @@ list whose name an install record has is not read). mAId's own
 `maid-harness.json` is taken as its record and removed on its next install.
 
 **What the ghost reads.** The ghost builds itself from what is installed in
-the shell, however it got there (plain, another installer, by hand), never
+the shell, however it got there (zombie, another installer, by hand), never
 from an installer's record. `ghost::installed::Installed` is what it needs
 of a shell, read once per call (`Installed::read`): the units it has
 (skills, agents, MCP servers, plugins and the skills in them), where each
@@ -949,7 +952,7 @@ and on a memory its saves kept and removed, a session's by its last
 reflection) and the sessions dismissed.
 
 **Whole-status.** `just status --whole [agent]` reads every install
-record, then every old part list (`plain/src/status.rs`) and reports each entry, per harness and part, in one of seven
+record, then every old part list (`zombie/src/status.rs`) and reports each entry, per harness and part, in one of seven
 states: present, present (disabled) (the listing says the user turned it
 off), not runnable (an MCP server whose registered command is gone),
 missing, skipped (with the part's reason), not checkable, or
@@ -1093,7 +1096,7 @@ are free.
     none of whose units declares is not reported. None of these changes the
     exit code.
 
-**Conformance set.** `plain/tests/conformance/<case>/`, plain
+**Conformance set.** `zombie/tests/conformance/<case>/`, zombie
 data any reader's tests can copy (`tests/conformance.rs` runs `whole.rs`
 against it):
 
@@ -1164,7 +1167,7 @@ the package's own repo at the revision `flake.lock` pins
 written). The lock is read with or without git. That holds when nix put
 pensieve in the profile; a profile dir without nix links whatever PATH
 has, so the source is then that path and the version it reports for
-`--version` (else `version unknown`), never the pin (`plain::external`). Its route is then the
+`--version` (else `version unknown`), never the pin (`zombie::external`). Its route is then the
 project default: a finding about the server is a PR on pensieve, while a
 habit goes to the store. The core writes an accepted habit through the
 server itself: it runs `serve`, calls the memory tool one request at a
@@ -1229,7 +1232,7 @@ codex, kiro-cli and agy reach the same servers by registration, later.
   official MCP SDK, and writes its own files whole with `tempfile`),
   `ghost-in-shell/shell/claude` (which builds the installed `ghost-claude`,
   serves its on-demand carrier with `rmcp`, and stages the ghost's package),
-  `ghost-in-shell/tests`, `plain` (it hashes a package's content with
+  `ghost-in-shell/tests`, `zombie` (it hashes a package's content with
   `sha2`) and `kaimux/`.
 - **Isolation:** one flake, two outputs. `devShells.default`
   (loaded by `.envrc` via direnv) is the dev closure: the rust
@@ -1237,10 +1240,10 @@ codex, kiro-cli and agy reach the same servers by registration, later.
   the agents' JSON, and the browser MCP install edits kiro's global
   config with it), plus `MAID_TEST_PENSIEVE`, the pinned pensieve the
   core's adaptation test writes through. The flake holds no build
-  logic: `plain-bin` and `ghost-bin` are one cargo build each from the
+  logic: `zombie-bin` and `ghost-bin` are one cargo build each from the
   workspace's `Cargo.lock`, over a source of the crates alone (no
   resources, plugin assets or tests, so a content edit rebuilds no
-  binary); `packages.default` is plain's package, built by `plain install
+  binary); `packages.default` is zombie's package, built by `zombie install
   --prefix $out` over `resources/` with the pinned runtimes linked in
   (`chrome-devtools-mcp`, packaged from its npm tarball and wrapped with
   `nodejs_22`, and `pensieve`, the memory server, from its own flake);
@@ -1261,11 +1264,13 @@ codex, kiro-cli and agy reach the same servers by registration, later.
 - **Entrypoints:** Justfile organised as a root file with
   `mod` declarations per area, so verbs are namespaced by
   what they touch:
-  - **`plain::*`** (operate on `$HOME` or the AI tools).
-    Verbs follow the `<action>-<resource-kind>` pattern, each
+  - **`zombie::*`** (operate on `$HOME` or the AI tools).
+    `just zombie install|uninstall|status|rollback [agent]` are the
+    zombie install's verbs (`rollback` takes no agent: it turns the
+    whole profile back). The other verbs follow the `<action>-<resource-kind>` pattern, each
     taking the coding-agent selector (`claude|kiro|codex`; omit
-    for all three): `just plain::install-profile` (validate +
-    build the profile, no selector), `just plain::install-skills
+    for all three): `just zombie::install-profile` (validate +
+    build the profile, no selector), `just zombie::install-skills
     [agent]` (install the claude/codex plugin, link the rest at
     the profile),
     `…::uninstall-skills [agent]`, `…::status-skills [agent]`,
@@ -1291,13 +1296,13 @@ codex, kiro-cli and agy reach the same servers by registration, later.
   - **Memory** at the root: `just memory-store <path>`, `just
     memory-harvest --to <dir> [--project <path-prefix>]`; `just status`
     reports the store, its server and Claude's own memory. Each wraps a
-    `plain::*-memory*` verb over `plain memory`.
+    `zombie::*-memory*` verb over `zombie memory`.
   - **`ghost::*`** (the ghost's own install, `ghost-in-shell/shell/claude/Justfile`):
     `just ghost install|uninstall|status|rollback`, `just ghost on|off
     [user|project|local]`, `just ghost validate` (in `just ci`), and
-    `just ghost check-skills` (the reflect fixture, through plain's
+    `just ghost check-skills` (the reflect fixture, through zombie's
     runner with `--skills` and `--fixtures`).
-  - **Install** at the root: `just install [agent]`
+  - **Install** at the root, the zombie verbs' shortcuts: `just install [agent]`
     (profile, then skills and browser MCP), `just uninstall`,
     `just status` (`--whole`: every part's list against each
     harness), `just
@@ -1315,7 +1320,7 @@ codex, kiro-cli and agy reach the same servers by registration, later.
   Each recipe is a thin wrapper over native cargo (the
   kind-routing verb adds a shebang body) — `just --list` shows the root verbs,
   `just --list <module>` drills into a module. There is
-  no installed binary on `$PATH`; plain and the ghost's install are
+  no installed binary on `$PATH`; zombie and the ghost's install are
   invoked through `cargo run` from the checkout (wrapped by Just).
 
 ## Layout
@@ -1326,9 +1331,9 @@ codex, kiro-cli and agy reach the same servers by registration, later.
 ```
 mAId/
 ├── Cargo.toml              workspace root: members = ghost-in-shell/{ghost,infusion,shell/claude,tests},
-│                           plain, kaimux
+│                           zombie, kaimux
 ├── Cargo.lock              committed (binary-workspace policy)
-├── Justfile                root verb surface (workspace hygiene + `mod plain` / `mod kaimux`)
+├── Justfile                root verb surface (workspace hygiene + `mod zombie` / `mod kaimux`)
 ├── install                 entry-point for setup walks: `just install`, via the dev shell if needed
 ├── rust-toolchain.toml     stable + clippy + rustfmt
 ├── flake.nix / .envrc      dev shell (rust toolchain, just, jq) and the installable package
@@ -1342,9 +1347,9 @@ mAId/
 │   └── browser/            browser-control MCP (not symlinked — runnable)
 │       ├── launch          allowlist-enforcing launcher, installed as maid-browser-mcp
 │       └── manage          data-driven MCP registrar (MCP_AGENTS table; every agent global, kiro by editing its config)
-├── plain/                  crate and bin `plain`: the plain installer. Uses nothing of the ghost
-│   ├── Justfile            `plain::*` verb surface (install/uninstall/status/verify)
-│   ├── env.just            where plain keeps and finds its things (imported by the ghost's Justfile too)
+├── zombie/                 crate and bin `zombie`: the zombie installer. Uses nothing of the ghost
+│   ├── Justfile            `zombie::*` verb surface (install/uninstall/status/verify)
+│   ├── env.just            where zombie keeps and finds its things (imported by the ghost's Justfile too)
 │   ├── Cargo.toml          deps: clap, anyhow, gray_matter, serde, serde_json, sha2, tempfile
 │   ├── src/main.rs         the CLI: clap surface + dispatch
 │   ├── src/lib.rs          module wiring, in the order an install runs
@@ -1440,7 +1445,7 @@ mAId/
 │   │   ├── src/validate.rs every `ghost-in-shell` declaration in resources/ and the plugin
 │   │   ├── src/package.rs  the ghost's package: its plugin and binary staged into a prefix
 │   │   ├── src/reuse.rs    the reuse check: mAId's plugin in Claude Code, this checkout's or not
-│   │   ├── src/install.rs  the ghost's install: profile, reuse or install plain, plugin, record
+│   │   ├── src/install.rs  the ghost's install: profile, reuse or install zombie, plugin, record
 │   │   ├── src/dry_run.rs  `install --dry-run`: what it would do, nothing written
 │   │   ├── src/plugins.rs  Claude Code's plugin commands, as the install runs them
 │   │   ├── src/switch.rs   on and off, at a scope
@@ -1536,8 +1541,8 @@ plugin manifest, and after a Claude Code update.
 
 `cargo test -p ghost-in-shell-tests --test claude_installed -- --ignored`
 starts the real Claude Code (`CLAUDE_BIN`, else `claude` on PATH) on both
-plugins as their installs place them, with no `--plugin-dir`: plain's
-package staged by `plain::stage` and placed by `Plugins::install`, then a
+plugins as their installs place them, with no `--plugin-dir`: zombie's
+package staged by `zombie::stage` and placed by `Plugins::install`, then a
 session with no genome and no ghost hook or server; the ghost's staged by
 `shell_claude::package` into generations outside the state dir, as nix
 keeps them, and placed by the ghost's own step, then a session against the
@@ -1546,8 +1551,8 @@ and on, and off for one launch with `--settings`; a new generation and a
 move back by the link alone, with nothing registered again. It builds
 `ghost-claude` (dev profile) and is free.
 
-`cargo test -p plain --test strict -- --ignored` runs `claude plugin
-validate --strict` on the `maid` plugin as plain stages it. Free.
+`cargo test -p zombie --test strict -- --ignored` runs `claude plugin
+validate --strict` on the `maid` plugin as zombie stages it. Free.
 
 `MAID_PAID=1 CLAUDE_BIN=$(command -v claude) cargo test -p ghost-in-shell-tests --test claude_paid <test> -- --ignored --test-threads 1`,
 in the dev shell, runs Claude Code with a real model (`MAID_PAID_RUNS=<n>`
@@ -1572,7 +1577,7 @@ cargo test -p ghost-in-shell-tests --test claude_installed -- --ignored
 cargo test -p ghost-in-shell-tests --test claude_live -- --ignored
 ```
 
-`cargo test -p plain --test plugins -- --ignored` drives the real
+`cargo test -p zombie --test plugins -- --ignored` drives the real
 claude and codex CLIs in a temp HOME (install, update, a disabled
 plugin, a codex marketplace whose dir is gone, uninstall), and the
 bring-ins: install and a no-op reinstall, uninstall keeping a marketplace
@@ -1581,7 +1586,7 @@ an unreachable source failing the run. Free (no model calls) but needs
 both CLIs and network (it clones the vendor repo), so it is out of `just
 test`; run it after any change to `Plugins` or `Vendors`.
 
-`nix develop -c plain/tests/browser-mcp` drives
+`nix develop -c zombie/tests/browser-mcp` drives
 `resources/browser/manage` for kiro in a temp HOME with stub `kiro-cli`
 and Chrome (free, seconds): other servers and keys in kiro's global
 config kept, reruns byte-identical, a same-named entry that is not
@@ -1594,7 +1599,7 @@ any change to `manage`.
 
 `nix develop -c ghost-in-shell/tests/rollback` drives both installs
 against the real claude and codex CLIs in a temp HOME and temp profiles
-(free, a few minutes). Plain: rollback, an
+(free, a few minutes). Zombie: rollback, an
 install whose build fails keeping the generations it would drop,
 rollback after rollback-then-install, an earlier generation the agents
 cannot take, no earlier generation, the 30-day cleanup keeping the
@@ -1614,23 +1619,23 @@ the store, the package holding nothing of the ghost and passing `claude
 plugin validate --strict`, a spec-only commit building the same profile,
 and, with no nix on PATH, an install into a profile dir and a rollback
 that refuses, naming nix. The ghost, over it: from another revision it
-says why and installs plain from this checkout; again it reuses plain,
+says why and installs zombie from this checkout; again it reuses zombie,
 whose generation and record stay; its record; its hooks and MCP server
 naming its profile's binary and a start hook answering; the binary's
 genome under `env -i HOME=…` with mAId's persona, the memory and the
 adapter as `[personal, own]`; a skill put into Claude Code by hand joining
 by its own declaration; the reflector and reflect in its plugin; off and
 on; `ghost status`; a second generation from a clone with only the ghost
-changed, and `ghost rollback` back to the first with plain untouched; a
-generation without its binary refused; the warning once plain is rolled
-back; `ghost uninstall` leaving plain's record byte-identical; plain
-uninstalled under it, then the ghost alone installing plain again. It sets a temp personal store, so the memory server is
+changed, and `ghost rollback` back to the first with zombie untouched; a
+generation without its binary refused; the warning once zombie is rolled
+back; `ghost uninstall` leaving zombie's record byte-identical; zombie
+uninstalled under it, then the ghost alone installing zombie again. It sets a temp personal store, so the memory server is
 registered on the temp HOME's claude.
 It needs network for the vendor marketplace.
 Run it after any change to the profile recipes or the install record.
 
 **`just verify-install` is the installable Macro test**
-(`plain/tests/verify-install`), run on the real install: install
+(`zombie/tests/verify-install`), run on the real install: install
 from a clone that is then deleted, what each agent's own CLI lists, the
 browser server under `env -i HOME=…`, a search for checkout paths, a
 second clone's takeover and rollback, uninstall keeping user data, and a
@@ -1656,10 +1661,10 @@ such as `~/.config` in any file a skill ships, the overlay's `requires`
 equal to the vendor's `needs`). They read only, so they keep the no-side-effects
 property.
 
-**`just plain::check-skills` / `…::smoke-skills` — AI-tool
+**`just zombie::check-skills` / `…::smoke-skills` — AI-tool
 functional tests, on opposite sides of install.** Drives
 the real coding agents (claude, kiro, codex) against the `.smoke`
-fixtures under `plain/tests/skills/`. How a test is scored is a
+fixtures under `zombie/tests/skills/`. How a test is scored is a
 property of the fixture (`harness::Assertion`), not of the kind:
 **Reply** (a literal substring, a judged narrative, or both — checked
 together) for a skill with no inspectable side effect, or **Behavioral**
@@ -1798,7 +1803,7 @@ skill, not just the broken one. Descriptions naturally attract it
 (`specs/: plan or start`, `briefing tool: read-only`). **Single-quote
 the value** whenever it contains a colon; the values already use `"`
 freely, so `'…'` avoids escaping. `shipped_content_validates` in
-plain is the test that catches this — every other validator test
+zombie is the test that catches this — every other validator test
 builds a synthetic `TempDir` tree, so before it existed the suite could
 be green while the real content was uninstallable.
 
@@ -1850,7 +1855,7 @@ structurally **without calling an agent** — explicit prompts must carry
 the skill's own text, implicit prompts must leak no skill name, path, or
 marker, and a malformed fixture fails without stopping the run before any
 credits are spent. Run it before any paid run. `--kind <list>` scopes a run to one
-kind (`just plain::verify-skills-kind <kind>`).
+kind (`just zombie::verify-skills-kind <kind>`).
 
 **Prefer behavioral where an artefact exists.** When a skill's
 correct behavior produces an inspectable change (a file written, a
@@ -1902,7 +1907,7 @@ compliant agent then does both, which reads as drift. The description is
 the tempting place to look and the wrong one.
 
 kdevkit's Test Gate uses `just test` by default. SKILL.md
-prose revisions add `just plain::check-skills` (judge mode)
+prose revisions add `just zombie::check-skills` (judge mode)
 as their A/B evidence — the pre-install stage is the one that
 isolates content, so it is the honest A/B. kdevkit's close-out can run
 `just status` after an install to confirm the profile generation and
@@ -1922,17 +1927,17 @@ calling an agent, so an agentic run may use it.
 
 Commands the user runs by hand:
 
-- Pre-install only (no deploy needed): `just plain::check-skills`
-- Post-install only: `just plain::smoke-skills`
-- Both stages: `just plain::verify-skills`
-- A single fixture, both stages: `just plain::verify-skills-one <name>`
-  (e.g. `just plain::verify-skills-one notes-git-commit`).
+- Pre-install only (no deploy needed): `just zombie::check-skills`
+- Post-install only: `just zombie::smoke-skills`
+- Both stages: `just zombie::verify-skills`
+- A single fixture, both stages: `just zombie::verify-skills-one <name>`
+  (e.g. `just zombie::verify-skills-one notes-git-commit`).
 
 The fixture file's basename (without `.smoke`) is the
 `<name>`.
 
 **Prefer the isolated verb for any paid run.** `just
-plain::verify-skills-isolated <check|smoke|verify> [name] [flags]`
+zombie::verify-skills-isolated <check|smoke|verify> [name] [flags]`
 runs the same tests from a throwaway clone of the committed branch: it
 builds the clone into a throwaway profile, points every agent's skill
 links at it, runs, puts the links back on whichever profile owned them,
@@ -1965,7 +1970,7 @@ each at three levels:
 
 | | A. kdevkit still works | B. the slot works, for any judge | C. kyodakit is a good judge |
 |---|---|---|---|
-| Unit — `just test` | existing plain tests | `shipped_judgement_role_contract`: kdevkit names `kyodakit` as the default and `judgement:` as the override; the default ships; `judgement:` is documented | — |
+| Unit — `just test` | existing zombie tests | `shipped_judgement_role_contract`: kdevkit names `kyodakit` as the default and `judgement:` as the override; the default ships; `judgement:` is documented | — |
 | Integration — `check` | every `kdevkit-*` fixture | `kdevkit-judgement-slot` (a stub judge via `judgement: path:`, leaving `JUDGED.md`), `kdevkit-judgement-load`, `kdevkit-judgement-live` (the default judge), `kdevkit-judgement-named` (judge set in `project.md`) | `kyodakit*` fixtures, with `--control` for the gap |
 | Production smoke — `smoke` | the same, skills found unaided | the same | the same |
 
@@ -1973,17 +1978,17 @@ The full replay, cheapest first:
 
 ```
 just test                                   # unit, free
-just plain::verify-skills-dry           # every prompt, free
-just plain::verify-skills-isolated verify 'kdevkit-*'           # A
-just plain::verify-skills-isolated verify 'kdevkit-judgement-*' --repeat 3   # B
-just plain::verify-skills-isolated check 'kyodakit*' --repeat 3 --control   # C
-just plain::verify-skills-isolated check 'kdevkit-judgement-*' --drift      # B under drift
-just plain::verify-skills-isolated check 'kyodakit*' --drift                # C under drift
+just zombie::verify-skills-dry           # every prompt, free
+just zombie::verify-skills-isolated verify 'kdevkit-*'           # A
+just zombie::verify-skills-isolated verify 'kdevkit-judgement-*' --repeat 3   # B
+just zombie::verify-skills-isolated check 'kyodakit*' --repeat 3 --control   # C
+just zombie::verify-skills-isolated check 'kdevkit-judgement-*' --drift      # B under drift
+just zombie::verify-skills-isolated check 'kyodakit*' --drift                # C under drift
 ```
 
 **Trimming kyodakit.** Keep the judge minimal so it holds in long
 sessions. Trim with kdevkit's "Tuning what an agent uses" loop, scored by
-`plain/tests/kyodakit-trim-score` (~20 paid runs): the feedback test on
+`zombie/tests/kyodakit-trim-score` (~20 paid runs): the feedback test on
 claude and codex (the one test kyodakit clearly changes) and the all-rules
 recital on every agent, 3 repeats each and once under `--drift`. Cuts
 change wording only and never remove a rule, since a rule no test can
@@ -2020,8 +2025,8 @@ each agent; `just rollback` returns every agent to the previous install
 (no selector: the profile is shared; it needs nix). On Claude Code, `just
 ghost install` adds the ghost over that, with its own profile, plugin and
 record (Architecture, "The ghost's install"): `just ghost
-on|off|status|rollback|uninstall` beside it, and plain left whole by every
-one of them. `just plain::verify-skills` drives the
+on|off|status|rollback|uninstall` beside it, and zombie left whole by every
+one of them. `just zombie::verify-skills` drives the
 real AI tools against the installed content. Each takes an
 optional coding-agent selector (`claude|kiro|codex`; omit for all
 three). App workspace members (`kaimux/`) build via
@@ -2029,7 +2034,7 @@ three). App workspace members (`kaimux/`) build via
 --release` + copy into `dist/`).
 
 The browser-control MCP is registered by `just install` too
-(env-gated): `just plain::install-browser-mcp [agent]`, which
+(env-gated): `just zombie::install-browser-mcp [agent]`, which
 it calls, registers the server globally with each harness (kiro in
 its global MCP config) and prints the
 one-time manual step (enable Chrome remote debugging via
@@ -2066,7 +2071,7 @@ the experience is symmetric across resource kinds.
   adds only its own profile, the `ghost@ghost-in-shell` plugin and
   `ghost-in-shell` marketplace, and its record. Never the user's default
   nix profile (a home-manager may own it). The rust toolchain and `just` come
-  from the dev shell; `plain` and `ghost-claude` are invoked through `cargo
+  from the dev shell; `zombie` and `ghost-claude` are invoked through `cargo
   run` (wrapped by Just) from the checkout — no shim
   under `~/.local/bin`, no `cargo install` anywhere in the
   install path.
@@ -2135,7 +2140,7 @@ named here is defined under Architecture, "My harness".
 4. **Install however it likes.** Its installer needs nothing of the ghost:
    the ghost finds what the shell has installed and enabled (Architecture,
    "What the ghost reads"). Its own record of what it placed is its
-   business; mAId's plain installer keeps one (Architecture, "The install
+   business; mAId's zombie installer keeps one (Architecture, "The install
    record"), and a package that wrote an old part list moves to it by
    writing `<package>.json` in the install-record folder, renaming `part`
    and `harnesses` to `package` and `agents`, adding `source`, `installed`,

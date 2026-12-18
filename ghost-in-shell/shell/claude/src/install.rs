@@ -1,18 +1,18 @@
-//! The ghost's install: its profile built, plain reused or installed, its plugin
+//! The ghost's install: its profile built, zombie reused or installed, its plugin
 //! placed, and a record only its uninstall and status read, never its sessions.
-//! See the initiative spec `harness-core`, "Plain, then the ghost".
+//! See the initiative spec `harness-core`, "Zombie, then the ghost".
 
 use crate::installed::Claude;
 use crate::package::{self, MARKETPLACE, MARKETPLACE_DIR, PLUGIN_ID};
 use crate::plugins::{place_steps, Cli};
 use crate::reuse::{self, Reuse};
 use anyhow::{anyhow, bail, Result};
-use plain::claude_config::ConfigDir;
-use plain::profile::Profile;
-use plain::record::{self, Item, Own, Package, What};
-use plain::shared::Agent;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use zombie::claude_config::ConfigDir;
+use zombie::profile::Profile;
+use zombie::record::{self, Item, Own, Package, What};
+use zombie::shared::Agent;
 
 pub const DISABLED: &str = "mAId's plugin is disabled; its skills are off";
 
@@ -20,7 +20,7 @@ pub const DISABLED: &str = "mAId's plugin is disabled; its skills are off";
 pub const RECORD: &str = "ghost";
 /// The value on its plugin item: the version of mAId's plugin it was
 /// installed with.
-pub const WITH_PLAIN: &str = "plain";
+pub const WITH_ZOMBIE: &str = "zombie";
 /// What a generation of the ghost's profile must hold for Claude Code.
 pub const NEEDS: &[&str] =
     &["bin/ghost-claude", "share/ghost/marketplace/plugins/ghost/.claude-plugin/plugin.json"];
@@ -58,7 +58,7 @@ impl Setup {
     }
 
     pub fn resources(&self) -> PathBuf {
-        self.root.join(plain::shared::CONTENT_DIR)
+        self.root.join(zombie::shared::CONTENT_DIR)
     }
 
     pub fn plugin(&self) -> PathBuf {
@@ -95,14 +95,14 @@ pub fn validate(s: &Setup) -> Result<()> {
 
 pub fn validate_plugin(s: &Setup) -> Result<()> {
     crate::validate::cmd(&[s.plugin()])?;
-    plain::validate::check_content(&[s.plugin()])
+    zombie::validate::check_content(&[s.plugin()])
         .map_err(|e| anyhow!("the ghost's plugin is not valid:\n{}", e.join("\n")))?;
     Ok(())
 }
 
 /// None without nix.
 fn nix_build(s: &Setup, attr: &str) -> Result<Option<PathBuf>> {
-    let Some(nix) = plain::shared::find_on(s.path.as_deref(), "nix") else {
+    let Some(nix) = zombie::shared::find_on(s.path.as_deref(), "nix") else {
         return Ok(None);
     };
     let out = std::process::Command::new(nix)
@@ -119,14 +119,14 @@ fn nix_build(s: &Setup, attr: &str) -> Result<Option<PathBuf>> {
 }
 
 /// The revision the reuse check wants. With nix that is the flake's package,
-/// which sees tracked files only; without, the working tree staged as plain
+/// which sees tracked files only; without, the working tree staged as zombie
 /// stages it.
-pub fn this_checkouts_plain(s: &Setup) -> Result<String> {
+pub fn this_checkouts_zombie(s: &Setup) -> Result<String> {
     let Some(built) = nix_build(s, "default")? else {
         let dir = tempfile::TempDir::new()?;
-        return plain::stage::plain(&s.resources(), &dir.path().join("out"), &[]);
+        return zombie::stage::zombie(&s.resources(), &dir.path().join("out"), &[]);
     };
-    let manifest = built.join(plain::stage::PLUGIN).join(".claude-plugin/plugin.json");
+    let manifest = built.join(zombie::stage::PLUGIN).join(".claude-plugin/plugin.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&manifest)?)?;
     v["version"]
         .as_str()
@@ -142,37 +142,39 @@ pub fn this_checkouts_ghost(s: &Setup) -> Result<String> {
     package::version_in(&built).ok_or_else(|| anyhow!("no ghost plugin in {}", built.display()))
 }
 
-/// Where plain's install keeps its things must be known before anything is
+/// Where zombie's install keeps its things must be known before anything is
 /// built, so a run outside `just` fails before the ghost's profile moves.
-pub fn plain_env() -> Result<()> {
-    plain::shared::profile_dir()?;
-    plain::shared::manifest_dirs()?;
-    plain::shared::memory_store_file()?;
-    plain::shared::config_dir()?;
+pub fn zombie_env() -> Result<()> {
+    zombie::shared::profile_dir()?;
+    zombie::shared::manifest_dirs()?;
+    zombie::shared::memory_store_file()?;
+    zombie::shared::config_dir()?;
     Ok(())
 }
 
 pub fn install(s: &Setup) -> Result<u8> {
     validate(s)?;
-    plain_env()?;
+    zombie_env()?;
     foreign_marketplace(s)?;
     s.profile().install(|out| package::stage(&s.plugin(), &s.exe, out, &s.profile).map(drop))?;
     println!("{}", s.profile().status());
-    let want = this_checkouts_plain(s)?;
+    let want = this_checkouts_zombie(s)?;
     let mut rc = 0;
     let reuse = reuse::check(&s.installed(), &want)?;
-    println!("plain    {}", reuse.said("installing the resources from this checkout"));
-    let plain_at = match reuse {
+    println!("zombie   {}", reuse.said("installing the resources from this checkout"));
+    let zombie_at = match reuse {
         Reuse::Reused(v) | Reuse::Disabled(v) => v,
         Reuse::Install(_) => {
-            rc = plain::install::all(&s.root, None)?;
+            rc = zombie::install::all(&s.root, None)?;
             // What is live now, not what was wanted, so the record and the
             // warning name what Claude Code has.
-            reuse::plain_plugin(&s.installed())?.and_then(|u| reuse::version_of(&u)).unwrap_or(want)
+            reuse::zombie_plugin(&s.installed())?
+                .and_then(|u| reuse::version_of(&u))
+                .unwrap_or(want)
         }
     };
     place(s)?;
-    write_record(s, &plain_at)?;
+    write_record(s, &zombie_at)?;
     Ok(rc)
 }
 
@@ -225,11 +227,11 @@ pub fn is_ghosts(at: &Path) -> bool {
     at.ends_with(MARKETPLACE_DIR)
 }
 
-pub fn write_record(s: &Setup, plain_at: &str) -> Result<()> {
+pub fn write_record(s: &Setup, zombie_at: &str) -> Result<()> {
     let own = s.record();
     let mut plugin = Item::placed(What::Plugin, PLUGIN_ID);
     plugin.at = Some(s.profile.join(package::PLUGIN_DIR));
-    plugin.values.insert(WITH_PLAIN.into(), plain_at.into());
+    plugin.values.insert(WITH_ZOMBIE.into(), zombie_at.into());
     record::record(
         &own,
         Agent::Claude,
@@ -240,7 +242,7 @@ pub fn write_record(s: &Setup, plain_at: &str) -> Result<()> {
     record::record_package(
         &own,
         Package {
-            source: Some(plain::install::project_source(plain::install::Checkout::read(&s.root))),
+            source: Some(zombie::install::project_source(zombie::install::Checkout::read(&s.root))),
             root: Some(s.profile.clone()),
             config: None,
         },
@@ -251,16 +253,16 @@ pub fn installed_with(s: &Setup) -> Result<Option<String>> {
     Ok(record::placed(&s.record(), Agent::Claude)?
         .into_iter()
         .find(|i| i.kind == What::Plugin && i.name == PLUGIN_ID)
-        .and_then(|i| i.values.get(WITH_PLAIN).cloned()))
+        .and_then(|i| i.values.get(WITH_ZOMBIE).cloned()))
 }
 
 /// A warning only: it never refuses, and sessions keep working.
 pub fn revision_warning(s: &Setup) -> Result<Option<String>> {
-    let live = reuse::plain_plugin(&s.installed())?.and_then(|u| reuse::version_of(&u));
+    let live = reuse::zombie_plugin(&s.installed())?.and_then(|u| reuse::version_of(&u));
     let with = installed_with(s)?;
     Ok(match (live, with) {
         (Some(live), Some(with)) if live != with => Some(format!(
-            "warning  plain at {live}, ghost at {with}; `just ghost install` installs both from this checkout"
+            "warning  zombie at {live}, ghost at {with}; `just ghost install` installs both from this checkout"
         )),
         (None, Some(_)) => Some(
             "warning  mAId's plugin is not installed; `just install` or `just ghost install` puts it back".into(),
@@ -287,12 +289,12 @@ mod tests {
     }
 
     #[test]
-    fn the_record_is_the_ghosts_own_and_names_plains_version() {
+    fn the_record_is_the_ghosts_own_and_names_zombies_version() {
         let dir = TempDir::new().unwrap();
         let s = setup(dir.path());
         write_record(&s, "1.0.0-a").unwrap();
         assert!(s.records.join("ghost.json").is_file());
-        assert!(!s.records.join("maid.json").exists(), "plain's is not touched");
+        assert!(!s.records.join("maid.json").exists(), "zombie's is not touched");
         assert_eq!(installed_with(&s).unwrap().as_deref(), Some("1.0.0-a"));
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(s.records.join("ghost.json")).unwrap())
@@ -345,7 +347,7 @@ mod tests {
         )
         .unwrap();
         let w = revision_warning(&s).unwrap().unwrap();
-        assert!(w.contains("plain at 1.0.0-b, ghost at 1.0.0-a"), "{w}");
+        assert!(w.contains("zombie at 1.0.0-b, ghost at 1.0.0-a"), "{w}");
         manifest("1.0.0-a");
         assert_eq!(revision_warning(&s).unwrap(), None);
     }

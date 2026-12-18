@@ -41,7 +41,7 @@ Part of initiative: [[harness-core]]
   is `ghost-in-shell`, its resource `ghost-in-shell://genome`.
 - R3. The ghost reads `GHOST_IN_SHELL_STATE` and
   `GHOST_IN_SHELL_CANDIDATES`; its state defaults to
-  `${XDG_STATE_HOME:-$HOME/.local/state}/ghost-in-shell`. Plain reads the
+  `${XDG_STATE_HOME:-$HOME/.local/state}/ghost-in-shell`. Zombie reads the
   old part lists' folder as `GHOST_IN_SHELL_PARTS`, still defaulting to
   `my-harness/parts`, where older writers put them.
 - R4. For one release, the old names work: an old variable is read when
@@ -77,7 +77,7 @@ Part of initiative: [[harness-core]]
   under the old namespace. `Ghost::old_names` says it per bring-in;
   `Config::old_names` says it per variable and for the state dir. The
   genome's picture and `ghost status` show both.
-- Plain's Justfile keeps the old part lists' folder where older writers
+- Zombie's Justfile keeps the old part lists' folder where older writers
   put it, `my-harness/parts` (`GHOST_IN_SHELL_PARTS`, else
   `MY_HARNESS_PARTS`), and no longer exports the state dir, so ghost-claude
   resolves it itself whether started by `just` or a hook.

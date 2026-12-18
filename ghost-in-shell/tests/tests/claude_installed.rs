@@ -1,5 +1,5 @@
-//! Claude Code on mAId's two plugins as their installs place them: plain's
-//! package staged by `plain::stage` and placed by plain's `Plugins`, the
+//! Claude Code on mAId's two plugins as their installs place them: zombie's
+//! package staged by `zombie::stage` and placed by zombie's `Plugins`, the
 //! ghost's staged by `shell_claude::package` and placed by the ghost's own
 //! install step, each in a profile whose generations sit outside the state
 //! dir as nix keeps them; then `claude -p` sessions against a loopback stub
@@ -13,9 +13,6 @@
 //!   cargo test -p ghost-in-shell-tests --test claude_installed -- --ignored
 
 use ghost_in_shell_tests::{content, core, plugin};
-use plain::claude_config::ConfigDir;
-use plain::place::{Deploy, Plugins};
-use plain::shared::Agent;
 use serde_json::{json, Value};
 use shell_claude::install::Setup;
 use std::fs;
@@ -25,6 +22,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
+use zombie::claude_config::ConfigDir;
+use zombie::place::{Deploy, Plugins};
+use zombie::shared::Agent;
 
 type Log = Arc<Mutex<Vec<Value>>>;
 
@@ -120,7 +120,7 @@ fn answer(path: &str, body: &Value) -> (&'static str, Vec<u8>) {
 /// naming `tag`, so a session shows which generation ran.
 fn ghost_generation(d: &Path, dir: &Path, tag: &str) {
     let src = d.join(format!("plugin-{tag}"));
-    plain::stage::copy_tree(&plugin(), &src).unwrap();
+    zombie::stage::copy_tree(&plugin(), &src).unwrap();
     let manifest = src.join(".claude-plugin/plugin.json");
     let mut m: Value = serde_json::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
     m["extensions"]["ghost-in-shell"]["job"] = format!("the adapter, generation {tag}").into();
@@ -185,9 +185,9 @@ fn run(claude: &Path, home: &Path, work: &Path, extra: &[&str]) -> (String, Stri
 
 #[test]
 #[ignore = "needs claude and builds ghost-claude; run with --ignored"]
-fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
+fn claude_code_runs_zombie_alone_then_the_ghost_on_off_and_across_generations() {
     let claude = std::env::var("CLAUDE_BIN").unwrap_or_else(|_| "claude".into());
-    let claude = plain::shared::find_on(std::env::var_os("PATH").as_deref(), &claude)
+    let claude = zombie::shared::find_on(std::env::var_os("PATH").as_deref(), &claude)
         .unwrap_or_else(|| PathBuf::from(&claude));
     assert!(claude.is_file(), "claude on PATH, or CLAUDE_BIN");
     let dir = TempDir::new().unwrap();
@@ -207,16 +207,16 @@ fn claude_code_runs_plain_alone_then_the_ghost_on_off_and_across_generations() {
     fs::create_dir_all(&state).unwrap();
     let config = ConfigDir::new(&home, None);
 
-    // Plain alone, staged by plain and placed by plain.
-    let plain_gen = d.join("store/maid");
-    plain::stage::plain(&content(), &plain_gen, &[]).unwrap();
-    let plain_profile = state.join("profile");
-    switch(&plain_profile, &plain_gen);
-    Plugins { home: home.clone(), claude: config.clone(), profile: plain_profile }
+    // Zombie alone, staged by zombie and placed by zombie.
+    let zombie_gen = d.join("store/maid");
+    zombie::stage::zombie(&content(), &zombie_gen, &[]).unwrap();
+    let zombie_profile = state.join("profile");
+    switch(&zombie_profile, &zombie_gen);
+    Plugins { home: home.clone(), claude: config.clone(), profile: zombie_profile }
         .install(Some(Agent::Claude), false, false)
         .unwrap();
     let (first, out) = run(&claude, &home, &work, &[]);
-    assert!(!first.contains("personas:"), "plain alone has no genome:\n{first}");
+    assert!(!first.contains("personas:"), "zombie alone has no genome:\n{first}");
     assert!(!out.contains("plugin:ghost"), "no ghost hook or server:\n{out}");
 
     // The ghost over it, generation alpha, placed by its own install step.

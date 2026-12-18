@@ -1,13 +1,13 @@
-//! Ghost status: the ghost's view of what Claude Code has installed; plain's
-//! view is `just status`. See the initiative spec `harness-core`, "Plain and
+//! Ghost status: the ghost's view of what Claude Code has installed; zombie's
+//! view is `just status`. See the initiative spec `harness-core`, "Zombie and
 //! ghost on Claude Code".
 
 use crate::installed::Claude;
 use anyhow::{Context, Result};
 use ghost::environment::{self, Host, Readiness};
-use plain::claude_config::ConfigDir;
 use std::collections::BTreeSet;
 use std::fmt;
+use zombie::claude_config::ConfigDir;
 
 #[derive(Debug)]
 pub struct BringInLine {
@@ -24,7 +24,7 @@ pub struct BringIns {
 }
 
 /// Only parts that declare themselves: a part that declares nothing is
-/// plain's business, reported by `just status`.
+/// zombie's business, reported by `just status`.
 pub fn bring_ins(claude: &ConfigDir, host: &Host) -> Result<BringIns> {
     let ghost = ghost::Ghost::from(&Claude::at(claude.clone()), None)
         .context("cannot read what Claude Code has")?;
@@ -83,16 +83,16 @@ pub fn status(s: &crate::install::Setup, here: &std::path::Path) -> Result<u8> {
         }
         None => println!("plugin   {PLUGIN_ID} not installed (run: just ghost install)"),
     }
-    let plain = crate::reuse::plain_plugin(&s.installed())?;
-    match plain.as_ref().map(|u| (u, crate::reuse::version_of(u))) {
+    let zombie = crate::reuse::zombie_plugin(&s.installed())?;
+    match zombie.as_ref().map(|u| (u, crate::reuse::version_of(u))) {
         Some((u, v)) => {
             let v = v.unwrap_or_else(|| "no version".into());
             match u.enabled {
-                true => println!("plain    mAId's plugin {v}"),
-                false => println!("plain    {} ({v})", crate::install::DISABLED),
+                true => println!("zombie   mAId's plugin {v}"),
+                false => println!("zombie   {} ({v})", crate::install::DISABLED),
             }
         }
-        None => println!("plain    mAId's plugin not installed"),
+        None => println!("zombie   mAId's plugin not installed"),
     }
     if let Some(w) = crate::install::revision_warning(s)? {
         println!("{w}");

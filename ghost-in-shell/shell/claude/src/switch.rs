@@ -1,13 +1,13 @@
 //! On and off: the ghost's plugin enabled or disabled at a scope with Claude
 //! Code's own command, nothing reinstalled. See the initiative spec
-//! `harness-core`, "Plain and ghost on Claude Code".
+//! `harness-core`, "Zombie and ghost on Claude Code".
 
 use crate::package::PLUGIN_ID;
 use crate::plugins::Cli;
 use anyhow::{bail, Result};
 use infusion::expression::here::Here;
-use plain::claude_config::ConfigDir;
 use std::path::{Path, PathBuf};
+use zombie::claude_config::ConfigDir;
 
 /// The scopes Claude Code's settings have, most specific first.
 pub const SCOPES: &[&str] = &["local", "project", "user"];

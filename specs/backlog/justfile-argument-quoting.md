@@ -3,10 +3,11 @@
 ## What
 
 Quote every user-typed recipe argument where a Justfile puts it into a
-shell: `{{ quote(x) }}` in place of `"{{ x }}"`. Today the root Justfile's
-`agent` and `whole`, and plain's `pattern`, `name` and `kind`, go into bash
-inside double quotes, so a `"` or `$(...)` in an argument runs. `just
-memory-store`, `just install` and `just ghost check-skills` already quote.
+shell: `{{ quote(x) }}` in place of `"{{ x }}"`. Today zombie's `agent`
+and `whole` (in `uninstall` and `status`), `pattern`, `name` and `kind` go
+into bash inside double quotes, so a `"` or `$(...)` in an argument runs.
+`just memory-store`, the root shortcuts and `just ghost check-skills`
+already quote.
 
 ## Why
 

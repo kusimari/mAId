@@ -159,7 +159,7 @@ function stays under about 40 lines.
 | `transcript.rs` | 513 | 260 | the session source |
 | `mcp.rs` | 195 | 150 | the on-demand carrier |
 | `install.rs` | 365 | 230 | install, dry run, record |
-| `package.rs`, `reuse.rs`, `plugins.rs` | 316 | 270 | stage; reuse plain; marketplace |
+| `package.rs`, `reuse.rs`, `plugins.rs` | 316 | 270 | stage; reuse zombie; marketplace |
 | `status.rs`, `switch.rs`, `uninstall.rs`, `rollback.rs`, `validate.rs`, `lib.rs` | 334 | 280 | on/off, status, uninstall |
 | **Total** | **9,650** | **6,490** | |
 

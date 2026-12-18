@@ -1,23 +1,23 @@
 //! The reuse check: whether Claude Code has mAId's plugin at this checkout's
 //! version, read from what Claude Code has and never from an installer's record.
-//! See the initiative spec `harness-core`, "Plain, then the ghost".
+//! See the initiative spec `harness-core`, "Zombie, then the ghost".
 
 use ghost::installed::{Installed, Kind, Unit};
 use std::fmt;
 
-pub const PLAIN: &str = "maid@maid";
+pub const ZOMBIE: &str = "maid@maid";
 const MARKETPLACE: &str = "maid";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reuse {
     Reused(String),
-    /// Reused as it is, never re-enabled: plain would only leave it off again.
+    /// Reused as it is, never re-enabled: zombie would only leave it off again.
     Disabled(String),
     Install(Why),
 }
 
 impl Reuse {
-    /// `install` is what is done instead of reusing plain.
+    /// `install` is what is done instead of reusing zombie.
     pub fn said(&self, install: &str) -> String {
         match self {
             Reuse::Reused(v) => format!("reused: mAId's plugin is this checkout's ({v})"),
@@ -51,14 +51,14 @@ impl fmt::Display for Why {
 }
 
 /// mAId's plugin in what the shell has at the user's scope.
-pub fn plain_plugin(installed: &dyn Installed) -> anyhow::Result<Option<Unit>> {
-    Ok(plain_in(installed.read(None)?.units))
+pub fn zombie_plugin(installed: &dyn Installed) -> anyhow::Result<Option<Unit>> {
+    Ok(zombie_in(installed.read(None)?.units))
 }
 
-fn plain_in(units: Vec<Unit>) -> Option<Unit> {
+fn zombie_in(units: Vec<Unit>) -> Option<Unit> {
     units.into_iter().find(|u| {
         u.kind == Kind::Plugin
-            && u.name == PLAIN
+            && u.name == ZOMBIE
             && u.from.as_ref().is_some_and(|o| o.marketplace == MARKETPLACE)
     })
 }
@@ -75,7 +75,7 @@ pub fn check(installed: &dyn Installed, want: &str) -> anyhow::Result<Reuse> {
     if !listing.not_understood.is_empty() {
         return Ok(Reuse::Install(Why::NotUnderstood(listing.not_understood)));
     }
-    let Some(unit) = plain_in(listing.units) else {
+    let Some(unit) = zombie_in(listing.units) else {
         return Ok(Reuse::Install(Why::NotInstalled));
     };
     if !unit.enabled {
@@ -119,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_is_reused_only_when_its_plugin_is_this_checkouts_and_on() {
+    fn zombie_is_reused_only_when_its_plugin_is_this_checkouts_and_on() {
         let dir = TempDir::new().unwrap();
         let at = |units, shapes| check(&Shell(units, shapes), "1.0.0-a").unwrap();
         assert_eq!(at(vec![maid(&dir, "1.0.0-a", true)], vec![]), Reuse::Reused("1.0.0-a".into()));

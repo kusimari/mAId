@@ -8,13 +8,13 @@ use ghost::environment::Host;
 use ghost_in_shell_tests::{maid_plugin, ClaudeHome};
 use infusion::call::{Call, Carrier, Infusion, Where};
 use infusion::expression;
-use plain::claude_config::ConfigDir;
 use serde_json::Value;
 use shell_claude::installed::Claude;
 use shell_claude::transcript::Transcripts;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
+use zombie::claude_config::ConfigDir;
 
 fn content() -> PathBuf {
     ghost_in_shell_tests::content()

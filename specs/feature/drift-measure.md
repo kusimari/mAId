@@ -43,7 +43,7 @@ Part of initiative: [[harness-core]]
   200 KB since the essentials were last placed (the person's prompts, the
   agent's text, tool calls and their results), or 10 prompts on.
 - R3. `just ghost install --dry-run` prints what the install would do
-  and where: the profile and the ghost's version, whether plain is reused
+  and where: the profile and the ghost's version, whether zombie is reused
   or installed (and that installing it writes for every agent), the
   plugin Claude Code would get and from where, the record's path. It
   writes nothing to HOME, the profile, Claude Code or the records.
@@ -87,7 +87,7 @@ Part of initiative: [[harness-core]]
   stage the ghost's package into a temp dir for its version, the reuse
   check against Claude Code's records, the ghost plugin's live version from
   those records (no `claude` run), each step printed `(dry-run)`. With nix
-  it builds this checkout's plain package to learn its version, as install
+  it builds this checkout's zombie package to learn its version, as install
   does (`nix build --no-link`: the nix store only). `just ghost install`
   passes flags through.
 

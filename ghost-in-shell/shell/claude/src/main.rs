@@ -11,13 +11,13 @@ use ghost::config::Config;
 use ghost::environment::{self, Host};
 use infusion::adaptation::ledger;
 use infusion::call::{Call, Infusion, Item};
-use plain::claude_config::ConfigDir;
 use serde_json::{json, Value};
 use shell_claude::installed::Claude;
 use shell_claude::transcript::Transcripts;
 use shell_claude::{hook, mcp};
 use std::io::Read;
 use std::process::ExitCode;
+use zombie::claude_config::ConfigDir;
 
 fn main() -> ExitCode {
     let hook = std::env::args().any(|a| a == "--claude-event" || a.starts_with("--claude-event="));

@@ -433,11 +433,11 @@ dependencies = [
  "ghost",
  "gray_matter",
  "infusion",
- "plain",
  "serde",
  "serde_json",
  "shell-claude",
  "tempfile",
+ "zombie",
 ]
 
 [[package]]
@@ -798,19 +798,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
-name = "plain"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "gray_matter",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
-]
-
-[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1108,13 +1095,13 @@ dependencies = [
  "clap",
  "ghost",
  "infusion",
- "plain",
  "rmcp",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "zombie",
 ]
 
 [[package]]
@@ -1855,3 +1842,16 @@ name = "zmij"
 version = "1.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
+
+[[package]]
+name = "zombie"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "gray_matter",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]

@@ -8,12 +8,12 @@
 ## Feature Brief
 
 The ghost builds itself from what is installed in the shell, however it got
-there: plain, another package's installer, or by hand. `ghost` says what it
+there: zombie, another package's installer, or by hand. `ghost` says what it
 needs of a shell (`Installed`); Claude Code's adapter reads it from Claude
 Code's own records, cached. Each unit's declaration says whose it is: a
 declared unit is its author's own, in the part its `repository` names, and
 an undeclared or overlaid one is borrowed. A part's persona is the one its
-memory declares. Plain keeps its own install record for its own uninstall
+memory declares. Zombie keeps its own install record for its own uninstall
 and status, and the ghost never reads it.
 
 Part of initiative: [[harness-core]]
@@ -70,7 +70,7 @@ Part of initiative: [[harness-core]]
   part its repository names; one that declares nothing is borrowed.
 - R3. A unit whose declaration names another contract, or none, is
   unreadable and named in the genome and status.
-- R4. Plain's install record holds plain facts only; maid's old
+- R4. Zombie's install record holds plain facts only; maid's old
   `maid-harness.json` is migrated on the next install with nothing placed
   twice; uninstall removes exactly what the record names.
 - R5. `just status --whole` checks every install record (and old part
@@ -111,7 +111,7 @@ Part of initiative: [[harness-core]]
   plugin manifest's `repository`; servers and overlays copied into the
   plugin (`servers/chrome-devtools/` renamed from `servers/browser/` to its
   registered name).
-- D9. **Plain**: `install_record.rs` (`InstallRecord`), no `extensions`;
+- D9. **Zombie**: `install_record.rs` (`InstallRecord`), no `extensions`;
   whole-status reports the ghost's bring-ins through `Claude`.
 
 | File | Concept | Spec section |
@@ -125,8 +125,8 @@ Part of initiative: [[harness-core]]
 | `ghost/src/config.rs` | where the ghost keeps its own state | System design, "The layout" |
 | `infusion/src/call.rs` | the call, and the `Shell` the ghost is in | Concept, "The five entry points" |
 | `shell/claude/src/installed.rs` | Claude Code's installs, from its own records, cached | On Claude Code; System design decisions |
-| `resources/build-tool/src/install_record.rs` | plain's `InstallRecord` | On Claude Code, "Installing and wiring" |
-| `resources/build-tool/src/whole.rs` | plain status, every record; the ghost's bring-ins (interim) | On Claude Code, "Installing and wiring" |
+| `resources/build-tool/src/install_record.rs` | zombie's `InstallRecord` | On Claude Code, "Installing and wiring" |
+| `resources/build-tool/src/whole.rs` | zombie status, every record; the ghost's bring-ins (interim) | On Claude Code, "Installing and wiring" |
 
 ## Test Strategy
 
@@ -148,7 +148,7 @@ Part of initiative: [[harness-core]]
 - [x] 1. Before: the fixture install and its outputs, at the base commit.
 - [x] 2. `ghost`: installed, contract fields, parts, binding, `Ghost::from`.
 - [x] 3. `infusion::Shell`; `shell/claude`'s `Claude` with its cache.
-- [x] 4. Declarations and the flake; plain's record without `extensions`.
+- [x] 4. Declarations and the flake; zombie's record without `extensions`.
 - [x] 5. Whole-status through the ghost; conformance cases.
 - [x] 6. Tests crate on Claude-shaped homes; rollback; live tests.
 - [x] 7. Docs.

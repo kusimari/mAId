@@ -68,7 +68,7 @@ The review's "Simpler shape" per concept, with these rulings:
   candidates, without one it gets none and is still ready and still
   works. Folded into step 3.
 - Fixtures naming old files (`maid-harness.json`) are rewritten to units.
-- The older rules-file move and plain's old part lists stay (step 11 is
+- The older rules-file move and zombie's old part lists stay (step 11 is
   out).
 - Libraries: `rmcp` for the MCP server and the memory client,
   `pulldown-cmark` for headings and sections, `jiff` for dates,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Free test of both installs: plain's (`just install`, `just rollback`, the
+# Free test of both installs: zombie's (`just install`, `just rollback`, the
 # generations install keeps, and a profile dir without nix) and the
 # ghost's over it (`just ghost install|on|off|status|rollback|uninstall`),
 # against the real claude and codex CLIs in a temp HOME and temp profiles.
@@ -51,7 +51,7 @@ listed() {
 both_at() { [ "$(listed claude)" = "$1" ] && [ "$(listed codex)" = "$1" ]; }
 codex_has_marker() { grep -rqs "$marker" "$th/.codex/plugins/cache"; }
 kiro_has_marker() { grep -qs "$marker" "$th/.kiro/skills/notes/SKILL.md"; }
-skills() { inhome just plain::install-skills >"$work/log" 2>&1 || { cat "$work/log"; return 1; }; }
+skills() { inhome just zombie::install-skills >"$work/log" 2>&1 || { cat "$work/log"; return 1; }; }
 rollback() { inhome just rollback >"$work/out" 2>&1; }
 partlist=$th/.local/state/install-records/maid.json
 oldlist=$th/.local/state/my-harness/parts/maid-harness.json
@@ -79,7 +79,7 @@ D1=$(nix build --no-link --print-out-paths "$work/d#default" "$work/d#ghost" 2>/
 echo "spec-only change" >>"$work/d/specs/project.md"
 git -C "$work/d" -c user.name=t -c user.email=t@example.org commit -qam "docs: spec only"
 D2=$(nix build --no-link --print-out-paths "$work/d#default" "$work/d#ghost" 2>/dev/null) || exit 1
-check "a spec-only commit builds the same store path for plain and for the ghost" test "$D1" = "$D2"
+check "a spec-only commit builds the same store path for zombie and for the ghost" test "$D1" = "$D2"
 vA=$(version_of "$A")
 vB=$(version_of "$B")
 
@@ -89,7 +89,7 @@ nix build --profile "$MAID_PROFILE" "$B" && skills || exit 1
 check "second install is live in claude, codex and kiro" \
   eval 'both_at "$vB" && codex_has_marker && kiro_has_marker'
 
-inhome just plain::install-browser-mcp >"$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+inhome just zombie::install-browser-mcp >"$work/log" 2>&1 || { cat "$work/log"; exit 1; }
 placed_on_all() {
   for h in claude codex; do
     entries $h | grep -qx "plugin maid@maid" && entries $h | grep -qx "marketplace maid" && mcp_entry $h || return 1
@@ -138,14 +138,14 @@ recorded_package() {
     claude_entry "document-skills@$vendor" | jq -e '.source.repo == "https://github.com/anthropics/skills.git"' >/dev/null
 }
 check "the install record holds mAId's revision and no ghost fact" recorded_package
-plain_plugin=$MAID_PROFILE/share/maid/marketplace/plugins/maid
-plain_only() {
-  [ ! -e "$MAID_PROFILE/bin/ghost-claude" ] && [ ! -e "$plain_plugin/hooks" ] &&
-    [ ! -e "$plain_plugin/skills/reflect" ] && [ ! -e "$plain_plugin/agents" ] &&
-    jq -e 'has("extensions") or has("hooks") or has("mcpServers") | not' "$plain_plugin/.claude-plugin/plugin.json" >/dev/null &&
-    inhome claude plugin validate --strict "$plain_plugin" >"$work/validate" 2>&1
+zombie_plugin=$MAID_PROFILE/share/maid/marketplace/plugins/maid
+zombie_only() {
+  [ ! -e "$MAID_PROFILE/bin/ghost-claude" ] && [ ! -e "$zombie_plugin/hooks" ] &&
+    [ ! -e "$zombie_plugin/skills/reflect" ] && [ ! -e "$zombie_plugin/agents" ] &&
+    jq -e 'has("extensions") or has("hooks") or has("mcpServers") | not' "$zombie_plugin/.claude-plugin/plugin.json" >/dev/null &&
+    inhome claude plugin validate --strict "$zombie_plugin" >"$work/validate" 2>&1
 }
-check "plain's package has nothing of the ghost and passes strict validation" plain_only
+check "zombie's package has nothing of the ghost and passes strict validation" zombie_only
 # An install over an old maid-harness.json takes its entries as its own
 # (nothing adopted anew, nothing placed again), and leaves no old file.
 migrated() {
@@ -155,7 +155,7 @@ migrated() {
     "$partlist" >"$oldlist" && rm "$partlist" &&
     jq -S '.harnesses | map_values(map({kind, name, skipped, adopted}))' "$oldlist" >"$work/old-entries" &&
     v=$(listed claude) &&
-    skills && inhome just plain::install-browser-mcp >"$work/log" 2>&1 &&
+    skills && inhome just zombie::install-browser-mcp >"$work/log" 2>&1 &&
     [ ! -e "$oldlist" ] && [ "$(listed claude)" = "$v" ] &&
     jq -S '.agents | map_values(map({kind, name, skipped, adopted}))' "$partlist" >"$work/new-entries" &&
     diff "$work/old-entries" "$work/new-entries" >/dev/null &&
@@ -198,7 +198,7 @@ check "rollback returns claude, codex and kiro to the first install" \
 # An install whose build fails leaves the generation rolled back from.
 git clone -q "$here" "$work/broken"
 echo 'not nix' >>"$work/broken/flake.nix"
-just -f "$work/broken/Justfile" plain::install-profile >"$work/log" 2>&1
+just -f "$work/broken/Justfile" zombie::install-profile >"$work/log" 2>&1
 rc=$?
 check "an install that fails to build keeps the generations it would drop" \
   eval '[ $rc != 0 ] && [ "$(gen)" = 2 ] && [ -e "$MAID_PROFILE-3-link" ]'
@@ -206,7 +206,7 @@ check "an install that fails to build keeps the generations it would drop" \
 # A third install (D, the clone edited again), from the clone's recipes,
 # then roll back: back on A, not on B, which the first rollback left above.
 echo "second $marker" >>"$work/b/resources/skills/notes/SKILL.md"
-just -f "$work/b/Justfile" plain::install-profile >"$work/log" 2>&1 && skills || exit 1
+just -f "$work/b/Justfile" zombie::install-profile >"$work/log" 2>&1 && skills || exit 1
 vD=$(version_of "$(readlink -f "$MAID_PROFILE")")
 check "install after a rollback drops the generation rolled back from" \
   eval '[ "$(gen)" = 3 ] && [ ! -e "$MAID_PROFILE-4-link" ] && both_at "$vD"'
@@ -228,9 +228,9 @@ check "rollback with no earlier install changes nothing" \
 
 # The 30-day cleanup: live on D, both generations dated 40 days back,
 # then an install of A. D, the install before it, must be kept.
-just -f "$work/b/Justfile" plain::install-profile >"$work/log" 2>&1 && skills || exit 1
+just -f "$work/b/Justfile" zombie::install-profile >"$work/log" 2>&1 && skills || exit 1
 touch -h -d '40 days ago' "$MAID_PROFILE"-*-link
-just plain::install-profile >"$work/log" 2>&1 && skills || exit 1
+just zombie::install-profile >"$work/log" 2>&1 && skills || exit 1
 rollback
 rc=$?
 check "cleanup of old installs keeps the one before the live one" \
@@ -238,15 +238,15 @@ check "cleanup of old installs keeps the one before the live one" \
 
 # An unchanged reinstall while everything is old adds no generation, so
 # it must not wipe: the install before the live one would go.
-just plain::install-profile >"$work/log" 2>&1 && skills || exit 1
+just zombie::install-profile >"$work/log" 2>&1 && skills || exit 1
 touch -h -d '40 days ago' "$MAID_PROFILE"-*-link
-just plain::install-profile >"$work/log" 2>&1 || exit 1
+just zombie::install-profile >"$work/log" 2>&1 || exit 1
 check "an unchanged install keeps the install before the live one" \
   eval '[ "$(gen)" = 4 ] && [ -e "$MAID_PROFILE-3-link" ]'
 
 # A link mAId did not write makes install exit non-zero; rollback still
 # moves every agent, keeps the link, and passes the exit code on.
-just plain::install-profile >"$work/log" 2>&1 && skills || exit 1
+just zombie::install-profile >"$work/log" 2>&1 && skills || exit 1
 mkdir -p "$work/elsewhere"
 ln -sfn "$work/elsewhere" "$th/.gemini/config/skills"
 rollback
@@ -256,14 +256,14 @@ check "rollback past a link mAId did not write still moves the agents" \
 check "the install record names agy's skills as skipped past that link" \
   eval 'entries agy | grep -qx "skill notes skipped"'
 
-# ── the ghost, over plain ───────────────────────────────────────────
+# ── the ghost, over zombie ───────────────────────────────────────────
 ghost() { inhome just ghost "$@" >"$work/g" 2>&1; }
 gprofile=$GHOST_PROFILE
 grecord=$th/.local/state/install-records/ghost.json
 glisted() { inhome claude plugin list --json 2>/dev/null | jq -r '.[] | select(.id == "ghost@ghost-in-shell" and .scope == "user") | "\(.version) \(.enabled)"'; }
 gversion() { jq -r .version "$gprofile/share/ghost/marketplace/plugins/ghost/.claude-plugin/plugin.json"; }
 ggen() { readlink "$gprofile" | sed -n 's/.*-\([0-9]*\)-link$/\1/p'; }
-# Plain is live from the clone (D), so the ghost says so and installs plain
+# Zombie is live from the clone (D), so the ghost says so and installs zombie
 # from this checkout first. agy's skills dir is mAId's again.
 rm -f "$th/.gemini/config/skills"
 # Every path an install can write, with its type, size, mtime and link
@@ -272,7 +272,7 @@ rm -f "$th/.gemini/config/skills"
 # still write elsewhere in HOME, in codex's own dot-dirs and under
 # ~/.local/state, in the background. Under ~/.local/state an install writes
 # only the profiles' default home (maid), the install records, and the
-# ghost's state, and plain's old part lists under my-harness.
+# ghost's state, and zombie's old part lists under my-harness.
 snapshot() {
   local st=$th/.local/state
   # An agent's dir that is not there is no error.
@@ -285,21 +285,21 @@ snapshot >"$work/before"
 ghost install --dry-run
 rc=$?
 dry_says() {
-  grep -q "^(dry-run) plain    mAId.s plugin is at $vD, this checkout.s is $vA; would install plain from this checkout for every agent (claude, kiro, codex, agy)" "$work/g" &&
+  grep -q "^(dry-run) zombie   mAId.s plugin is at $vD, this checkout.s is $vA; would install zombie mode from this checkout for every agent (claude, kiro, codex, agy)" "$work/g" &&
     grep -q "^(dry-run) profile  $gprofile: a new generation with ghost .* (now none)" "$work/g" &&
     grep -q "^(dry-run) claude   plugin ghost@ghost-in-shell .* at $gprofile/share/ghost/marketplace (not installed)" "$work/g" &&
     grep -q "^(dry-run) record   $grecord" "$work/g"
 }
-check "ghost install --dry-run says plain would be installed for every agent, and where the ghost would go" \
+check "ghost install --dry-run says zombie would be installed for every agent, and where the ghost would go" \
   eval '[ $rc = 0 ] && dry_says'
 check "ghost install --dry-run writes nothing" unchanged
 ghost install
 rc=$?
-check "ghost over plain from another revision says why and installs plain from this checkout" \
+check "ghost over zombie from another revision says why and installs zombie from this checkout" \
   eval '[ $rc = 0 ] && grep -q "mAId.s plugin is at $vD, this checkout.s is $vA; installing the resources from this checkout" "$work/g" && both_at "$vA"'
 check "the ghost's plugin is listed, enabled, at its profile's version" eval '[ "$(glisted)" = "$(gversion) true" ]'
-check "the ghost writes its own install record, with plain's version it was installed with" \
-  eval 'jq -e --arg v "$vA" ".package == \"ghost\" and (.agents.claude[] | select(.name == \"ghost@ghost-in-shell\") | .values.plain == \$v)" "$grecord" >/dev/null'
+check "the ghost writes its own install record, with zombie's version it was installed with" \
+  eval 'jq -e --arg v "$vA" ".package == \"ghost\" and (.agents.claude[] | select(.name == \"ghost@ghost-in-shell\") | .values.zombie == \$v)" "$grecord" >/dev/null'
 gplugin=$gprofile/share/ghost/marketplace/plugins/ghost
 ghost_carriers() {
   core=$(readlink -f "$gprofile")/bin/ghost-claude &&
@@ -358,18 +358,18 @@ reflection_ships() {
 }
 check "the reflector ships in the ghost's plugin, its skill's binary runs, and claude validates it" reflection_ships
 
-# Again, from the same checkout: plain is reused, nothing of it placed again.
+# Again, from the same checkout: zombie is reused, nothing of it placed again.
 snapshot >"$work/before"
 ghost install --dry-run
 rc=$?
-check "ghost install --dry-run over the same install says plain is reused and the profile unchanged, and writes nothing" \
-  eval '[ $rc = 0 ] && grep -q "^(dry-run) plain    reused" "$work/g" && grep -q "^(dry-run) profile  .*: unchanged, ghost $(gversion) is live" "$work/g" && unchanged'
+check "ghost install --dry-run over the same install says zombie is reused and the profile unchanged, and writes nothing" \
+  eval '[ $rc = 0 ] && grep -q "^(dry-run) zombie   reused" "$work/g" && grep -q "^(dry-run) profile  .*: unchanged, ghost $(gversion) is live" "$work/g" && unchanged'
 pgen=$(gen)
-cp "$partlist" "$work/plain-record"
+cp "$partlist" "$work/zombie-record"
 ghost install
 rc=$?
-check "ghost install again reuses plain: its generation and record unchanged" \
-  eval '[ $rc = 0 ] && grep -q "plain    reused" "$work/g" && [ "$(gen)" = "$pgen" ] && cmp -s "$partlist" "$work/plain-record"'
+check "ghost install again reuses zombie: its generation and record unchanged" \
+  eval '[ $rc = 0 ] && grep -q "zombie   reused" "$work/g" && [ "$(gen)" = "$pgen" ] && cmp -s "$partlist" "$work/zombie-record"'
 
 # mAId's plugin turned off by the person: the ghost warns and reuses it,
 # never reinstalls or re-enables it, and the genome says so too.
@@ -378,7 +378,7 @@ inhome claude plugin disable maid@maid --scope user >/dev/null 2>&1
 ghost install
 rc=$?
 check "with mAId's plugin disabled, ghost install warns, reuses it, and leaves it off" \
-  eval '[ $rc = 0 ] && grep -q "mAId.s plugin is disabled; its skills are off" "$work/g" && [ "$(gen)" = "$pgen" ] && cmp -s "$partlist" "$work/plain-record" && [ "$(maid_enabled)" = false ]'
+  eval '[ $rc = 0 ] && grep -q "mAId.s plugin is disabled; its skills are off" "$work/g" && [ "$(gen)" = "$pgen" ] && cmp -s "$partlist" "$work/zombie-record" && [ "$(maid_enabled)" = false ]'
 ghost status
 check "ghost status says mAId's plugin is disabled" eval 'grep -q "mAId.s plugin is disabled; its skills are off" "$work/g"'
 env -i HOME="$th" "$gprofile/bin/ghost-claude" genome >"$work/genome-off" 2>&1
@@ -393,24 +393,24 @@ check "ghost status says off, at the user's scope" eval 'grep -q "off here (at u
 ghost on
 check "ghost on: listed enabled, nothing reinstalled" eval '[ "$(glisted)" = "$(gversion) true" ] && [ "$(gen)" = "$pgen" ]'
 ghost status
-check "ghost status reports its generation, plugin, plain, bring-ins and what waits" \
-  eval 'grep -q "generation $(ggen)" "$work/g" && grep -q "on here (at user)" "$work/g" && grep -q "plain    mAId.s plugin $vA" "$work/g" && grep -q "^bring-ins" "$work/g" && grep -q "^sleeping 0 session" "$work/g" && ! grep -q "^warning" "$work/g"'
-check "plain status reports no bring-ins" eval 'whole; ! grep -q "^bring-ins" "$work/whole"'
+check "ghost status reports its generation, plugin, zombie, bring-ins and what waits" \
+  eval 'grep -q "generation $(ggen)" "$work/g" && grep -q "on here (at user)" "$work/g" && grep -q "zombie   mAId.s plugin $vA" "$work/g" && grep -q "^bring-ins" "$work/g" && grep -q "^sleeping 0 session" "$work/g" && ! grep -q "^warning" "$work/g"'
+check "zombie status reports no bring-ins" eval 'whole; ! grep -q "^bring-ins" "$work/whole"'
 
 # A second ghost generation, from a clone whose ghost plugin differs and
-# whose resources do not: plain is reused, and the ghost rolls back alone.
+# whose resources do not: zombie is reused, and the ghost rolls back alone.
 git clone -q "$here" "$work/e"
 echo "ghost marker $RANDOM" >>"$work/e/ghost-in-shell/shell/claude/plugin/agents/reflector.md"
 g1=$(gversion)
 HOME=$th just -f "$work/e/Justfile" ghost install >"$work/g" 2>&1
 rc=$?
 g2=$(gversion)
-check "a ghost install from a clone with only the ghost changed reuses plain and adds a generation" \
+check "a ghost install from a clone with only the ghost changed reuses zombie and adds a generation" \
   eval '[ $rc = 0 ] && [ "$g2" != "$g1" ] && [ "$(gen)" = "$pgen" ] && [ "$(glisted)" = "$g2 true" ]'
 ghost rollback
 rc=$?
-check "ghost rollback returns the ghost to its previous install, plain untouched" \
-  eval '[ $rc = 0 ] && [ "$(gversion)" = "$g1" ] && [ "$(glisted)" = "$g1 true" ] && [ "$(gen)" = "$pgen" ] && cmp -s "$partlist" "$work/plain-record"'
+check "ghost rollback returns the ghost to its previous install, zombie untouched" \
+  eval '[ $rc = 0 ] && [ "$(gversion)" = "$g1" ] && [ "$(glisted)" = "$g1 true" ] && [ "$(gen)" = "$pgen" ] && cmp -s "$partlist" "$work/zombie-record"'
 mkdir -p "$work/gnocore/bin" "$work/gcoreless"
 ln -s "$(readlink -f "$gprofile")/share" "$work/gnocore/share"
 ln -s "$work/gnocore" "$work/gcoreless/profile-1-link"
@@ -421,32 +421,32 @@ rc=$?
 check "ghost rollback to a generation without its binary is refused" \
   eval '[ $rc != 0 ] && grep -q "has no bin/ghost-claude" "$work/out" && [ "$(readlink "$work/gcoreless/profile")" = profile-2-link ]'
 
-# Plain rolled back under the ghost: the ghost warns and keeps working.
+# Zombie rolled back under the ghost: the ghost warns and keeps working.
 rollback
 ghost status
-check "with plain rolled back, ghost status warns plain at one revision, ghost at another" \
-  eval 'grep -q "^warning  plain at $vD, ghost at $vA" "$work/g"'
+check "with zombie rolled back, ghost status warns zombie at one revision, ghost at another" \
+  eval 'grep -q "^warning  zombie at $vD, ghost at $vA" "$work/g"'
 ghost install >/dev/null 2>&1
 
-# The ghost's uninstall leaves plain whole.
-cp "$partlist" "$work/plain-record"
+# The ghost's uninstall leaves zombie whole.
+cp "$partlist" "$work/zombie-record"
 ghost uninstall
 rc=$?
 check "ghost uninstall removes its plugin, marketplace, record, profile and the adapter's cache" \
   eval '[ $rc = 0 ] && [ -z "$(glisted)" ] && ! inhome claude plugin marketplace list --json | grep -q ghost-in-shell && [ ! -e "$grecord" ] && [ ! -e "$gprofile" ] && [ ! -e "$th/.local/state/ghost-in-shell/shells" ]'
-check "ghost uninstall leaves plain whole: its plugin listed and its record byte-identical" \
-  eval 'both_at "$vA" && cmp -s "$partlist" "$work/plain-record"'
+check "ghost uninstall leaves zombie whole: its plugin listed and its record byte-identical" \
+  eval 'both_at "$vA" && cmp -s "$partlist" "$work/zombie-record"'
 
-# Plain uninstalled under the ghost: the ghost says so; then the ghost alone
-# installs plain again.
+# Zombie uninstalled under the ghost: the ghost says so; then the ghost alone
+# installs zombie again.
 ghost install >/dev/null 2>&1
 inhome just uninstall >/dev/null 2>&1
 ghost status
-check "with plain uninstalled, the ghost's plugin stays and ghost status says mAId's plugin is gone" \
+check "with zombie uninstalled, the ghost's plugin stays and ghost status says mAId's plugin is gone" \
   eval '[ "$(glisted)" = "$(gversion) true" ] && grep -q "mAId.s plugin is not installed" "$work/g"'
 ghost install
 rc=$?
-check "the ghost alone says plain is not installed and installs it" \
+check "the ghost alone says zombie is not installed and installs it" \
   eval '[ $rc = 0 ] && grep -q "mAId.s plugin is not installed; installing the resources from this checkout" "$work/g" && both_at "$vA" && [ "$(glisted)" = "$(gversion) true" ]'
 # An install that stopped before its record: uninstall still removes the
 # plugin and the marketplace at the ghost's profile, by their place.
@@ -455,7 +455,7 @@ ghost uninstall
 check "ghost uninstall with no record removes the plugin and marketplace at its profile" \
   eval '[ -z "$(glisted)" ] && ! inhome claude plugin marketplace list --json | grep -q ghost-in-shell'
 
-# ── plain without nix: a profile dir ───────────────────────────────
+# ── zombie without nix: a profile dir ───────────────────────────────
 nonix=$work/nonix-bin
 mkdir -p "$nonix"
 nonix_path=
@@ -481,10 +481,10 @@ printf -- '---\nname: garden\ndescription: d\nmetadata:\n  ghost-in-shell.contra
   >"$th2/.claude/skills/garden/SKILL.md"
 dirprofile=$work/dirstate/maid/profile
 in2() { HOME=$th2 PATH=$nonix_path MAID_PROFILE=$dirprofile "$@"; }
-in2 just plain::install-profile >"$work/n" 2>&1 && in2 just plain::install-skills claude >>"$work/n" 2>&1
+in2 just zombie::install-profile >"$work/n" 2>&1 && in2 just zombie::install-skills claude >>"$work/n" 2>&1
 rc=$?
 dir_version=$(jq -r .version "$dirprofile/share/maid/marketplace/plugins/maid/.claude-plugin/plugin.json" 2>/dev/null)
-check "without nix, plain installs into a profile dir: the plugin listed and current, the record written" \
+check "without nix, zombie installs into a profile dir: the plugin listed and current, the record written" \
   eval '[ $rc = 0 ] && [ -d "$dirprofile" ] && [ ! -L "$dirprofile" ] && [ "$(HOME=$th2 claude plugin list --json | jq -r ".[] | select(.id == \"maid@maid\") | .version")" = "$dir_version" ] && [ -e "$th2/.local/state/install-records/maid.json" ]'
 in2 just rollback >"$work/n" 2>&1
 rc=$?
@@ -492,8 +492,8 @@ check "without nix, rollback refuses, naming nix" eval '[ $rc != 0 ] && grep -q 
 dirghost=$work/dirstate/maid/ghost/profile
 GHOST_PROFILE=$dirghost in2 just ghost install >"$work/n" 2>&1
 rc=$?
-check "without nix, the ghost installs into a profile dir over plain, reusing it, its hooks naming that dir's binary" \
-  eval '[ $rc = 0 ] && grep -q "plain    reused" "$work/n" && [ -d "$dirghost" ] && [ ! -L "$dirghost" ] && [ -x "$dirghost/bin/ghost-claude" ] && jq -e --arg core "$dirghost/bin/ghost-claude" "[.hooks[][].hooks[].command | split(\" \")[0]] | all(. == \$core)" "$dirghost/share/ghost/marketplace/plugins/ghost/hooks/hooks.json" >/dev/null && HOME=$th2 claude plugin list --json | jq -e ".[] | select(.id == \"ghost@ghost-in-shell\")" >/dev/null'
+check "without nix, the ghost installs into a profile dir over zombie, reusing it, its hooks naming that dir's binary" \
+  eval '[ $rc = 0 ] && grep -q "zombie   reused" "$work/n" && [ -d "$dirghost" ] && [ ! -L "$dirghost" ] && [ -x "$dirghost/bin/ghost-claude" ] && jq -e --arg core "$dirghost/bin/ghost-claude" "[.hooks[][].hooks[].command | split(\" \")[0]] | all(. == \$core)" "$dirghost/share/ghost/marketplace/plugins/ghost/hooks/hooks.json" >/dev/null && HOME=$th2 claude plugin list --json | jq -e ".[] | select(.id == \"ghost@ghost-in-shell\")" >/dev/null'
 GHOST_PROFILE=$dirghost in2 just ghost status >"$work/n" 2>&1
 dir_ghost_reads() {
   grep -qx "pending  1 decision(s) at $ghost_state/pending" "$work/n" &&
@@ -503,7 +503,7 @@ dir_ghost_reads() {
 }
 check "the ghost installed into a profile dir reads its state and a skill declared by hand" dir_ghost_reads
 GHOST_PROFILE=$dirghost in2 just ghost uninstall >/dev/null 2>&1
-in2 just plain::uninstall-skills >/dev/null 2>&1
+in2 just zombie::uninstall-skills >/dev/null 2>&1
 
 # With claude and codex off PATH, install and uninstall cannot list the
 # bring-ins, so the install record keeps them as mAId's; the uninstall below,
@@ -517,14 +517,14 @@ kept_without_cli() {
     entries $h | grep -qx "marketplace $vendor" && entries $h | grep -qx "plugin document-skills@$vendor" || return 1
   done
 }
-PATH=${nocli%:} inhome just plain::install-skills >/dev/null 2>&1
+PATH=${nocli%:} inhome just zombie::install-skills >/dev/null 2>&1
 check "install with no claude or codex on PATH keeps the vendor marketplace mAId's" \
   eval 'entries claude | grep -qx "plugin maid@maid skipped" && kept_without_cli'
-PATH=${nocli%:} inhome just plain::uninstall-skills >/dev/null 2>&1
+PATH=${nocli%:} inhome just zombie::uninstall-skills >/dev/null 2>&1
 check "uninstall with no claude or codex on PATH keeps the vendor marketplace mAId's" kept_without_cli
 
-inhome just plain::uninstall-skills >/dev/null 2>&1
-inhome just plain::uninstall-browser-mcp >/dev/null 2>&1
+inhome just zombie::uninstall-skills >/dev/null 2>&1
+inhome just zombie::uninstall-browser-mcp >/dev/null 2>&1
 check "uninstall removes the install record" eval '[ ! -e "$partlist" ] && [ ! -e "$oldlist" ]'
 check "uninstall takes the plugin-dir grant away" eval '! granted'
 check "uninstall takes the config-dir grant away" eval '! writable'

@@ -6,19 +6,26 @@ Codex, future tools). claude and codex install them as a plugin
 with their own plugin commands; kiro discovers them at its own
 skills path.
 
+mAId has two modes. **Zombie mode** registers mAId's AI resources
+(skills, servers, plugins) with any agent: Claude Code, codex, kiro, agy.
+The agent runs as its vendor shipped it. **Ghost mode** infuses the
+agentic harness, Claude Code today, so it acts like you and learns from
+use. `just install` is the zombie install; `just ghost install` adds the
+ghost.
+
 The repo has four parts:
 
 - **`resources/`** — the person's resources the AI tools load: skills,
   the declarations of the MCP servers mAId registers, overlays, and the
   browser server's launcher.
-- **`plain/`** — the plain installer (Rust, `plain`): it validates the
+- **`zombie/`** — the zombie installer (Rust, `zombie`): it validates the
   resources, stages them into a package, installs it into a profile, and
   places it on each agent. It knows nothing of the ghost: `just install`
   alone gives each agent the skills and servers, a shell with good tools.
 - **`ghost-in-shell/`** — the ghost, laid out as the design: `ghost`,
   `infusion`, `shell/claude` (Claude Code's adapter, the `ghost-claude`
   binary, and the ghost's own plugin and install) and one tests crate.
-  `just ghost install` adds the ghost on top of what plain installed.
+  `just ghost install` adds the ghost on top of what zombie installed.
 - **`kaimux/`** — sibling workspace member for the kaimux
   tmux-pane orchestrator. Built via `kaimux::build`.
 
@@ -74,7 +81,7 @@ Only Claude Code carries the ghost today, and only once you install it:
 not have this checkout's skills). Switch it off and on with `just ghost
 off|on [user|project|local]`, or off for one launch with `claude --settings
 '{"enabledPlugins":{"ghost@ghost-in-shell":false}}'`. On codex, kiro-cli and
-agy the skills work as plain skills. How each piece is built is in
+agy mAId runs in zombie mode: the skills work as plain skills. How each piece is built is in
 [`specs/project.md`](./specs/project.md), "My harness". To add another
 persona repo, follow its "For any persona part" section.
 
@@ -101,8 +108,9 @@ Feature specs: [`specs/feature/`](./specs/feature/).
 
 ## Verbs
 
-**Install** (root, no namespace) - everything mAId installs, for
-every coding agent or one (`claude|kiro|codex|agy`):
+**Install** (root, no namespace) - the zombie install, for every coding
+agent or one (`claude|kiro|codex|agy`). Each is a shortcut for `just
+zombie install|uninstall|status|rollback`:
 
 ```
 just install [agent]                # build the profile, point the agents at it (plugin or links), register your memory server with claude
@@ -131,44 +139,44 @@ just memory-store <path>                                 # set your personal sto
 just memory-harvest --to <dir> [--project <path-prefix>] # copy Claude's own memories (only those projects) into <dir>/memory/, leaving the originals
 ```
 
-**The ghost** (Claude Code), over plain:
+**The ghost** (Claude Code), over zombie:
 
 ```
-just ghost install                  # its profile and plugin; plain's install first if Claude Code lacks this checkout's
+just ghost install                  # its profile and plugin; the zombie install first if Claude Code lacks this checkout's
 just ghost on|off [user|project|local]   # switch it, with no reinstall (default user)
 just ghost status                   # its generation, on or off here, mAId's plugin, each bring-in ready or not, what waits
-just ghost rollback                 # its profile back one generation; plain stays
-just ghost uninstall                # its plugin, profile and record; plain stays
+just ghost rollback                 # its profile back one generation; zombie stays
+just ghost uninstall                # its plugin, profile and record; zombie stays
 ```
 
 Three more groups, namespaced by what they touch:
 
-**`plain::*`** — operate on `$HOME` or the AI tools. Every
+**`zombie::*`** — operate on `$HOME` or the AI tools. Every
 verb reads `<action>-<resource-kind>` and takes the uniform
 coding-agent selector (`claude|kiro|codex`; omit for all three):
 
 ```
-just plain::setup [agent]              # what `just install` runs: the profile, each agent, the browser server
-just plain::install-profile            # validate content + build the checkout into the profile
-just plain::install-skills [agent]     # install or update the claude/codex plugin; link kiro (and agy) at the profile
-just plain::uninstall-skills [agent]   # remove the plugin and the links
-just plain::status-skills [agent]      # report each plugin's version and each link
-just plain::status-whole [agent]       # check every part's list against each harness
-just plain::check-skills [agent]      # pre-install: verify each skill from the checkout (costs API credits, gated)
-just plain::smoke-skills [agent]      # post-install: verify against the deployed tree (gated)
-just plain::verify-skills [agent]     # both stages
-just plain::verify-skills-one <name> [agent]   # single fixture, both stages
-just plain::verify-skills-dry [name]  # construct + structurally check every prompt; free
+just zombie::install [agent]           # what `just install` runs: the profile, each agent, the browser server
+just zombie::install-profile           # validate content + build the checkout into the profile
+just zombie::install-skills [agent]    # install or update the claude/codex plugin; link kiro (and agy) at the profile
+just zombie::uninstall-skills [agent]  # remove the plugin and the links
+just zombie::status-skills [agent]     # report each plugin's version and each link
+just zombie::status-whole [agent]      # check every part's list against each harness
+just zombie::check-skills [agent]     # pre-install: verify each skill from the checkout (costs API credits, gated)
+just zombie::smoke-skills [agent]     # post-install: verify against the deployed tree (gated)
+just zombie::verify-skills [agent]    # both stages
+just zombie::verify-skills-one <name> [agent]  # single fixture, both stages
+just zombie::verify-skills-dry [name] # construct + structurally check every prompt; free
 
-just plain::install-browser-mcp [agent]               # register the browser-control MCP server (globally, for each agent)
-just plain::uninstall-browser-mcp [agent]             # remove it (keeps your allowlist)
-just plain::status-browser-mcp [agent]                # report registration state + allowlist size
-just plain::browser-mcp-allow <pattern>               # append a site pattern to the allowlist
-just plain::verify-browser-mcp [claude|kiro|codex] [kiro-agent]   # ATTENDED: drives real Chrome (run by hand)
+just zombie::install-browser-mcp [agent]              # register the browser-control MCP server (globally, for each agent)
+just zombie::uninstall-browser-mcp [agent]            # remove it (keeps your allowlist)
+just zombie::status-browser-mcp [agent]               # report registration state + allowlist size
+just zombie::browser-mcp-allow <pattern>              # append a site pattern to the allowlist
+just zombie::verify-browser-mcp [claude|kiro|codex] [kiro-agent]  # ATTENDED: drives real Chrome (run by hand)
 
-just plain::set-memory-store <path>                     # what `just memory-store` wraps
-just plain::status-memory                               # the store, its server on claude, and Claude's own memory
-just plain::harvest-memory --to <dir> [--project <p>]   # what `just memory-harvest` wraps
+just zombie::set-memory-store <path>                    # what `just memory-store` wraps
+just zombie::status-memory                              # the store, its server on claude, and Claude's own memory
+just zombie::harvest-memory --to <dir> [--project <p>]  # what `just memory-harvest` wraps
 ```
 
 **`kaimux::*`** — operate on the kaimux crate:
@@ -210,7 +218,7 @@ What it does:
    runtimes your PATH has. Nix reads tracked files only, so `git add` a
    new file before installing.
 3. Installs the skills into each agent
-   ([`plain/src/shared.rs`](./plain/src/shared.rs)
+   ([`zombie/src/shared.rs`](./zombie/src/shared.rs)
    lists which way):
    - claude and codex get a plugin, `maid@maid`, from a marketplace
      the profile carries (codex through `~/.local/state/maid/marketplace`,
@@ -262,7 +270,7 @@ Skill edits in a checkout reach sessions at the next `just install`
 destination are preserved. `just install` replaces a symlink another
 mAId install left (the latest install wins); any other symlink there is
 reported and kept, unless you pass `--force` to
-`just plain::install-skills`.
+`just zombie::install-skills`.
 
 mAId installs no global instruction file. Each supported tool loads
 the skills natively, as a plugin or from its skills path, with no
@@ -274,7 +282,7 @@ skill's work-time job.
 
 ## Browser control
 
-`just install` (or `plain::install-browser-mcp` on its own)
+`just install` (or `zombie::install-browser-mcp` on its own)
 registers Google's
 `chrome-devtools-mcp` server with the installed agent
 harness(es), so the agent can drive your real, already-running
@@ -305,7 +313,7 @@ Three things to know before first use:
    `$MAID_BROWSER_ALLOWLIST`), one pattern per line. An empty or
    absent list refuses to start rather than exposing every
    logged-in site. Edit it directly or use
-   `plain::browser-mcp-allow '<pattern>'`; changes take
+   `zombie::browser-mcp-allow '<pattern>'`; changes take
    effect on the next session — Chrome is not restarted.
 3. **Kiro reads it from its global MCP config.** mAId adds
    `chrome-devtools` to `~/.kiro/settings/mcp.json` and touches no
@@ -323,7 +331,7 @@ the registration but leaves your allowlist in place.
   [`resources/`](./resources/).
 - How installation is decided: the `REGISTRY` constant at
   the top of
-  [`plain/src/shared.rs`](./plain/src/shared.rs).
+  [`zombie/src/shared.rs`](./zombie/src/shared.rs).
 - Reference shape for a new skill:
   [`resources/skills/kdevkit/SKILL.md`](./resources/skills/kdevkit/SKILL.md)
   — also the worked example of **deferred modules**: an always-on

@@ -3,11 +3,11 @@
 //! binary. See the initiative spec `harness-core`, "Building the packages (D3)".
 
 use anyhow::{bail, Context, Result};
-use plain::stage::{self, write_json};
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use zombie::stage::{self, write_json};
 
 pub const MARKETPLACE: &str = "ghost-in-shell";
 pub const PLUGIN: &str = "ghost";
@@ -21,7 +21,7 @@ pub const PLACEHOLDER: &str = "@ghost-claude@";
 /// The files that name the executable.
 const NAMING: &[&str] = &["hooks/hooks.json", ".mcp.json"];
 
-/// Returns the version: the hash of the staged content, by plain's rule. Under
+/// Returns the version: the hash of the staged content, by zombie's rule. Under
 /// nix the prefix is a store path, so the version moves with the binary.
 pub fn stage(plugin: &Path, exe: &Path, out: &Path, prefix: &Path) -> Result<String> {
     if out.exists() {

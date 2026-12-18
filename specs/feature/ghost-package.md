@@ -8,16 +8,16 @@
 ## Feature Brief
 
 Split mAId's install in two on Claude Code. mAId is a monorepo of
-personal parts: plain resources, ghost bring-ins, plain tooling (simple
-wiring) and ghost tooling (install, wire, hook). **Plain** (`plain/`, `just
+personal parts: zombie resources, ghost bring-ins, zombie tooling (simple
+wiring) and ghost tooling (install, wire, hook). **Zombie** (`zombie/`, `just
 install`) installs the AI resources (skills, agents, servers, plugins) into
 each base harness: the one place that manages what is installed, knowing
 nothing of the ghost, a zombie with good tools. **The ghost**
 (`ghost-in-shell/shell/claude`, `just ghost install`) sees those resources
-as bring-ins, reuses everything plain installed, and installs only the
+as bring-ins, reuses everything zombie installed, and installs only the
 bring-ins of its own: the adapter, reflect, the reflector, the hooks. When
-mAId's plugin is missing, or not this checkout's, it runs plain's install
-through `plain` as a library. You launch either plain or the ghost harness;
+mAId's plugin is missing, or not this checkout's, it runs zombie's install
+through `zombie` as a library. You launch either zombie or the ghost harness;
 the ghost is switched on and off with no reinstall. Either side may install
 a pinned piece from another repo (pensieve) and records that it does. Each
 side validates, stages and installs its package into a prefix in Rust, with
@@ -75,21 +75,21 @@ Part of initiative: [[harness-core]]
 ```
 resources/                 the person's resources: skills/, servers/, overlays/, browser/
                            (today's resources/content flattened, plus resources/browser)
-plain/                     crate and bin `plain` (today's resources/build-tool). Uses nothing of the ghost
+zombie/                    crate and bin `zombie` (today's resources/build-tool). Uses nothing of the ghost
   src/validate.rs          each resource is what its standard requires, before anything is staged
       stage.rs             the package: copy into a stage dir, manifests, content-hash version
       profile.rs           the profile: nix generations, or a real dir; rollback
       install.rs           install: profile, then place on each agent, then record
       place.rs             how a unit reaches each agent (today's deploy.rs)
       record.rs            `InstallRecord` (today's install_record.rs), any package's
-      external.rs          the pinned pieces from other repos plain installs (pensieve, vendor plugins)
+      external.rs          the pinned pieces from other repos zombie installs (pensieve, vendor plugins)
       uninstall.rs         remove exactly what the record names
       status.rs            status, and whole-status over every record (today's whole.rs)
       claude_config.rs     `ConfigDir`, `project_dir_name` (from shell-claude)
       check.rs, drive.rs   the skill checks before and after install (today's stages 2 and 4,
                            and harness.rs: driving an agent and scoring its reply)
       memory.rs, settings.rs, reads.rs, harvest.rs, shared.rs   as today; `time`, `find_on` copied in
-  Justfile                 `plain::*` verbs (today's resources/Justfile)
+  Justfile                 `zombie::*` verbs (today's resources/Justfile)
   tests/                   its Rust tests, skill fixtures, browser and verify-install scripts
 ghost-in-shell/
   ghost/, infusion/        in place; `infusion::call::Ctx` renamed (below)
@@ -99,7 +99,7 @@ ghost-in-shell/
         validate.rs        the `my-harness` declarations in resources/ and its plugin
         package.rs         the ghost's package: its plugin staged and copied into a prefix
         reuse.rs           the reuse check: mAId's units in Claude Code, this checkout's or not
-        install.rs         the ghost's install: profile, reuse or install plain, its plugin, record
+        install.rs         the ghost's install: profile, reuse or install zombie, its plugin, record
         switch.rs          on and off, at a scope or for one launch
         status.rs          ghost status
         uninstall.rs       remove what its record names, its profile, the adapter's cache
@@ -113,18 +113,18 @@ Justfile                   shortcuts only
 flake.nix                  dev shell, pinned runtimes, the two packages; no build logic
 ```
 
-Dependencies: `shell-claude → plain`, `shell-claude → infusion → ghost`.
-Nothing depends on `shell-claude`; `plain` takes none of `ghost`,
+Dependencies: `shell-claude → zombie`, `shell-claude → infusion → ghost`.
+Nothing depends on `shell-claude`; `zombie` takes none of `ghost`,
 `infusion` or `shell-claude`. Each module's `//!` names its concept and the
 spec section it maps to.
 
 ## The two installs
 
 ```
-             PLAIN  (just install)                         GHOST  (just ghost install)
- build      cargo build -p plain                          cargo build -p shell-claude --bin ghost-claude
- package    plain install --prefix P                      ghost-claude install --prefix P
-            validate resources/; stage target/stage/plain; validate its plugin; stage target/stage/ghost;
+             ZOMBIE (just install)                         GHOST  (just ghost install)
+ build      cargo build -p zombie                         cargo build -p shell-claude --bin ghost-claude
+ package    zombie install --prefix P                     ghost-claude install --prefix P
+            validate resources/; stage target/stage/zombie; validate its plugin; stage target/stage/ghost;
             copy into P                                    copy into P
             P/share/maid/marketplace/ (marketplace maid)   P/bin/ghost-claude (itself)
               plugins/maid/ skills/, servers/, overlays/,  P/share/ghost/marketplace/ (marketplace ghost-in-shell)
@@ -137,17 +137,17 @@ spec section it maps to.
  profile    ~/.local/state/maid/profile                   ~/.local/state/maid/ghost/profile
             nix on PATH: nix build --profile .#default    nix: nix build --profile .#ghost
             else a real dir, P = it (no rollback)         else a real dir, P = it (no rollback)
- wire       claude: maid@maid, personal-memory,           the reuse check (below), plain's install if it fails;
+ wire       claude: maid@maid, personal-memory,           the reuse check (below), zombie's install if it fails;
             document-skills, settings, browser MCP        claude: marketplace ghost-in-shell,
             codex: maid@maid, browser MCP                         plugin ghost@ghost-in-shell (user)
             kiro, agy: skill links
  record     install-records/maid.json (InstallRecord)     install-records/ghost.json (InstallRecord,
-                                                          through plain::record)
+                                                          through zombie::record)
  reads      nothing of the ghost                          each session: what Claude Code has installed,
                                                           through the adapter, and every declaration in it
 
- flake: plain-bin = cargo build -p plain              ghost-bin = cargo build --bin ghost-claude
-        default  = plain-bin/plain install --prefix   ghost = ghost-bin/ghost-claude install --prefix
+ flake: zombie-bin = cargo build -p zombie             ghost-bin = cargo build --bin ghost-claude
+        default  = zombie-bin/zombie install --prefix ghost = ghost-bin/ghost-claude install --prefix
                    $out --root resources/ --runtime          $out --root its plugin
                    pensieve=… --runtime chrome-devtools-mcp=…
 ```
@@ -155,31 +155,31 @@ spec section it maps to.
 **The reuse check** (`shell_claude::reuse`). `ghost-claude install` asks
 the adapter (`shell_claude::installed::Claude`, user scope) what Claude Code
 has, and finds mAId's units: the plugin `maid` from marketplace `maid`. It
-stages plain from this checkout (`plain::stage`, into `target/stage/plain`)
+stages zombie from this checkout (`zombie::stage`, into `target/stage/zombie`)
 and takes that plugin's content-hash version as **this checkout's
-revision**: no git stamp, as the user ruled. Plain is reused when the
+revision**: no git stamp, as the user ruled. Zombie is reused when the
 plugin is installed, enabled, and at that version. Otherwise the ghost says
 which failed (`not installed`, `disabled`, `at 1.0.0-x, this checkout's is
 1.0.0-y`, or a Claude Code record whose shape is not understood) and
-"installing the resources from this checkout", and runs plain's install
+"installing the resources from this checkout", and runs zombie's install
 through the library (profile, place, record), before placing its own plugin.
-It never reads plain's `InstallRecord`. It records the plugin's version it
+It never reads zombie's `InstallRecord`. It records the plugin's version it
 reused or installed in its own record. `ghost status` and `ghost rollback`
 compare the live plugin's version with that and, when they differ, warn
-"plain at X, ghost at Y" and name `just ghost install`. Nothing refuses on
+"zombie at X, ghost at Y" and name `just ghost install`. Nothing refuses on
 a mismatch, sessions keep working, and the genome does not mention it.
 
 Verbs, each a shortcut over one Rust command run from the checkout:
 
 | Verb | Does |
 |---|---|
-| `just install`, `uninstall`, `status`, `rollback` | plain, as today; `just status` reports what plain installed, each item still there, registered and runnable |
-| `just ghost install` | `ghost-claude validate`; its profile; the reuse check, and plain's install when it fails; place its plugin; write its record |
-| `just ghost uninstall` | remove what its record names, then its profile and `<state>/shells/`; plain untouched |
+| `just install`, `uninstall`, `status`, `rollback` | zombie, as today; `just status` reports what zombie installed, each item still there, registered and runnable |
+| `just ghost install` | `ghost-claude validate`; its profile; the reuse check, and zombie's install when it fails; place its plugin; write its record |
+| `just ghost uninstall` | remove what its record names, then its profile and `<state>/shells/`; zombie untouched |
 | `just ghost on [user\|project\|local]` | `claude plugin enable ghost@ghost-in-shell --scope …` (default user) |
 | `just ghost off [user\|project\|local]` | `claude plugin disable …`; for one launch, `claude --settings '{"enabledPlugins":{"ghost@ghost-in-shell":false}}'` |
 | `just ghost status` | installed, which generation; on or off here, at which scope; the revision warning; each bring-in declared, its persona, bound, ready or not; each Claude Code record not understood; pending decisions; sessions waiting |
-| `just ghost rollback` | its profile one generation back, its plugin updated; plain untouched; then the revision warning |
+| `just ghost rollback` | its profile one generation back, its plugin updated; zombie untouched; then the revision warning |
 
 ## Requirements
 
@@ -189,102 +189,102 @@ Verbs, each a shortcut over one Rust command run from the checkout:
 - R2. With the ghost installed, every Claude Code session gets the genome
   and each turn's prefix as today, the reflect skill and the reflector,
   and the genome lists the Claude adapter as `[personal, own]`.
-- R3. `just ghost install` over plain from the same checkout places
-  nothing of plain again. With mAId's plugin absent, disabled, or of
-  another revision, it says which and installs plain from this checkout
+- R3. `just ghost install` over zombie from the same checkout places
+  nothing of zombie again. With mAId's plugin absent, disabled, or of
+  another revision, it says which and installs zombie from this checkout
   first.
 - R4. `just ghost off` and `on` switch the ghost for every session, one
   project, or (with `--settings`) one launch, with no reinstall.
-- R5. `just ghost uninstall` leaves plain whole: its plugin, servers,
+- R5. `just ghost uninstall` leaves zombie whole: its plugin, servers,
   settings and record unchanged. `just uninstall` with the ghost installed
-  removes plain; `ghost status` then says mAId's plugin is not installed
+  removes zombie; `ghost status` then says mAId's plugin is not installed
   and that `just install` or `just ghost install` puts it back.
 - R6. `just ghost rollback` returns the ghost to its previous install and
-  leaves plain; `just rollback` does the same for plain. A generation
+  leaves zombie; `just rollback` does the same for zombie. A generation
   missing what the agents are pointed at is refused.
 - R7. With no nix on PATH, `just install` and `just ghost install` work
   through cargo into a real profile dir; only rollback is missing, and it
   says why.
-- R8. `just status` reports what plain installed and whether each item is
+- R8. `just status` reports what zombie installed and whether each item is
   still there, registered and runnable, with no bring-ins; `just ghost
   status` reports the same items as the ghost sees them (declared,
   persona, bound, ready) and what the verbs table says, including each
   Claude Code record whose shape is not understood. When the live plugin
   is not the one the ghost was installed with, `ghost status` and `ghost
-  rollback` warn "plain at X, ghost at Y"; nothing refuses.
+  rollback` warn "zombie at X, ghost at Y"; nothing refuses.
 - R9. The binary is `ghost-claude`; nothing installed, documented or
   printed says `maid-core`.
-- R10. codex and kiro get plain as today, less the reflect skill (the
+- R10. codex and kiro get zombie as today, less the reflect skill (the
   ghost's).
 - R11. A `my-harness` declaration that is wrong fails `just ghost install`
   and `just ci`, not `just install`; `just install` refuses only what a
   resource's own standard refuses.
-- R12. Each pinned piece from another repo that plain installs
-  (pensieve, the vendor plugins) is in plain's record with its repo and
+- R12. Each pinned piece from another repo that zombie installs
+  (pensieve, the vendor plugins) is in zombie's record with its repo and
   revision.
 
 ## Test Strategy
 
 - `ghost-in-shell/tests/rollback` (moved from `resources/tests`; free,
   real claude and codex CLIs, temp HOME, temp profiles):
-  - plain alone, through nix: today's checks less the core's; a spec-only
+  - zombie alone, through nix: today's checks less the core's; a spec-only
     commit builds the same store path for each package;
-  - plain alone with nix off PATH, into a profile dir under /tmp: the
+  - zombie alone with nix off PATH, into a profile dir under /tmp: the
     plugin listed and current, the record written; `rollback` refuses,
     naming nix;
-  - ghost over plain, same checkout: plain's generation and record
+  - ghost over zombie, same checkout: zombie's generation and record
     unchanged; the plugin listed; hooks and MCP call the ghost profile's
     binary; a start hook answers with the persona and `claude-adapter`;
-  - ghost alone (plain uninstalled first), and ghost over plain from a
+  - ghost alone (zombie uninstalled first), and ghost over zombie from a
     clone one commit behind with a skill changed: each says why and
-    installs plain; both then whole;
+    installs zombie; both then whole;
   - ghost off and on (listed disabled, enabled); ghost rollback (version
-    back, plain's unchanged; a generation without `bin/ghost-claude`
+    back, zombie's unchanged; a generation without `bin/ghost-claude`
     refused);
   - ghost uninstall: plugin, marketplace, record, profile and
-    `<state>/shells/` gone, plain whole, its record byte-identical;
-  - plain uninstall with the ghost: plain gone, the ghost's plugin still
+    `<state>/shells/` gone, zombie whole, its record byte-identical;
+  - zombie uninstall with the ghost: zombie gone, the ghost's plugin still
     listed, `ghost status` says mAId's plugin is not installed.
 - `claude_installed` (ignored, real Claude Code, loopback stub, temp HOME),
-  on trees staged by `plain` and `ghost-claude` themselves: plain alone
-  gets no genome and no `plugin:ghost` hook or server; plain plus ghost
+  on trees staged by `zombie` and `ghost-claude` themselves: zombie alone
+  gets no genome and no `plugin:ghost` hook or server; zombie plus ghost
   gets the genome once and the MCP server connects; ghost off, and
   `--settings` off for one launch, give no genome; a ghost generation
   switch and back runs the live generation's hooks, with no
   re-registration.
 - `claude_live` 6/6 on 2.1.319 with the renamed binary.
 - `claude plugin validate --strict` on the staged `maid` plugin: an
-  ignored test in `plain`, and a check in the rollback script.
+  ignored test in `zombie`, and a check in the rollback script.
 - Unit: each version changes exactly when a plugin file does; every
   `@ghost-claude@` filled and none left; the staged paths; the reuse
   check, one test per reason (absent, disabled, another version, a record
   not understood) and one where it holds, on Claude-shaped homes; the
-  ghost's record round trip through `plain::record`; uninstall steps from
+  ghost's record round trip through `zombie::record`; uninstall steps from
   a record (covered end to end by `rollback`, with and without a
-  record); plain's status has no bring-in line and names an MCP item
+  record); zombie's status has no bring-in line and names an MCP item
   whose command is gone; the revision warning, both ways; `ghost-claude
   validate` refuses each bad declaration the conformance set holds, and
-  `plain validate` passes them.
+  `zombie validate` passes them.
 - `just ci`; a grep outside `specs/` finds no `maid-core`, `build-tool`,
   `resources/content`, `resources/Justfile`, `@maid-core@`, `maid:reflector`
-  or a `Ctx` type; `cargo tree -p plain` has no `ghost`.
+  or a `Ctx` type; `cargo tree -p zombie` has no `ghost`.
 
 ## Design
 
 - D1. **Moves, no behaviour change first.** `resources/content/*` →
-  `resources/`; `resources/build-tool` → `plain/` (crate and bin `plain`);
-  `resources/Justfile` → `plain/Justfile` (`mod plain`, so `just
-  resources::x` becomes `just plain::x`); `resources/tests/*` →
-  `plain/tests/`, but `rollback` → `ghost-in-shell/tests/rollback`, since
+  `resources/`; `resources/build-tool` → `zombie/` (crate and bin `zombie`);
+  `resources/Justfile` → `zombie/Justfile` (`mod zombie`, so `just
+  resources::x` becomes `just zombie::x`); `resources/tests/*` →
+  `zombie/tests/`, but `rollback` → `ghost-in-shell/tests/rollback`, since
   it drives both installs. `git mv`, so rename detection keeps diffs small.
-- D2. **Plain reads as its concepts.** Its modules are renamed and
+- D2. **Zombie reads as its concepts.** Its modules are renamed and
   `stages.rs` split by stage, as the layout lists; no logic changes in
   this step. `install_record.rs` → `record.rs`, and its package name
   becomes a parameter (`maid` stays mAId's), so another installer writes
   the same format. The records' folder is `install-records/`
   (`INSTALL_RECORDS`). `ConfigDir` and `project_dir_name` move into
-  `plain::claude_config`.
-- D3. **Plain uses nothing of the ghost.** `plain` drops the `ghost` and
+  `zombie::claude_config`.
+- D3. **Zombie uses nothing of the ghost.** `zombie` drops the `ghost` and
   `shell-claude` crates. `validate` checks only what each resource's
   standard requires (a skill's frontmatter, a manifest's fields); the
   `my-harness` checks (declaration and `rules` pointer) move to
@@ -295,36 +295,36 @@ Verbs, each a shortcut over one Rust command run from the checkout:
   skill, the reflector, the hooks, the MCP config and `extensions`. Its
   skill runner takes extra `--skills <dir>` and `--fixtures <dir>`, so
   `just ghost check-skills` runs reflect's fixture (moved beside the
-  ghost's plugin) without plain knowing the ghost.
-- D3a. **External pieces** (`plain::external`): one list of what plain
+  ghost's plugin) without zombie knowing the ghost.
+- D3a. **External pieces** (`zombie::external`): one list of what zombie
   installs from another repo, each with its repo and pinned revision:
   pensieve from the flake's lock (as today), the vendor marketplace from
-  its pinned revision (today's `BRING_INS`). Plain's record names each.
+  its pinned revision (today's `BRING_INS`). Zombie's record names each.
   The ghost's package names none today. A unit's own `repository`
   declaration still decides where its proposals go.
-- D4. **`plain install --prefix P`** (`plain::stage`): validate, stage into
-  `target/stage/plain` (or `--out`), copy into `P`: the manifests, the
+- D4. **`zombie install --prefix P`** (`zombie::stage`): validate, stage into
+  `target/stage/zombie` (or `--out`), copy into `P`: the manifests, the
   content-hash version (`1.0.0-` and 12 hex of a sha256 over the plugin's
   sorted paths and bytes; `sha2`, new), the `share/maid/skills` link, the
   browser launcher as `bin/maid-browser-mcp`, each `--runtime NAME=PATH`
   linked into `bin/`. The launcher puts its own dir first on PATH, so a
   linked `chrome-devtools-mcp` is the one it runs. `stage` is public for
   the ghost.
-- D5. **`plain::profile`**: with `nix` on PATH, `nix build --profile` of a
+- D5. **`zombie::profile`**: with `nix` on PATH, `nix build --profile` of a
   flake attribute, the drop of rolled-back generations, the 30-day wipe,
   and `rollback` with a list of what a generation must hold (today's
   Justfile bash, in Rust). Without nix, a real dir and `install --prefix`
   into it; rollback says it needs nix. One copy, used by both packages.
-  `plain install` with no `--prefix` is profile, place, record.
+  `zombie install` with no `--prefix` is profile, place, record.
 - D6. **`ghost-claude validate`** (`shell_claude::validate`): every
   `my-harness` declaration and `rules` pointer under `resources/` and the
   ghost's plugin, through `ghost::contract`; run by `just ghost install`
   and `just ci`. **`ghost-claude install --prefix P`**
   (`shell_claude::package`): validate the ghost's plugin (reflect through
-  plain's skill checks, its declarations as above), stage into
+  zombie's skill checks, its declarations as above), stage into
   `target/stage/ghost`, copy into `P`: its own executable as
   `P/bin/ghost-claude`, the plugin with `@ghost-claude@` filled, its
-  marketplace, version by `plain::stage`. Default hook and MCP file names:
+  marketplace, version by `zombie::stage`. Default hook and MCP file names:
   no codex shares this dir.
 - D7. **The adapter is a unit of the ghost's plugin.** Today's
   `plugin/my-harness.json` becomes `extensions["my-harness"]` in the
@@ -333,12 +333,12 @@ Verbs, each a shortcut over one Rust command run from the checkout:
   it finds any declared unit, own; nothing in `ghost` or `infusion`
   changes for it, and no record carries it.
 - D8. **`ghost-claude install`** (no prefix, `shell_claude::install`): its
-  profile (`plain::profile`, attribute `ghost`), the reuse check
-  (`shell_claude::reuse`, above), plain's install when it fails, then
+  profile (`zombie::profile`, attribute `ghost`), the reuse check
+  (`shell_claude::reuse`, above), zombie's install when it fails, then
   `claude plugin marketplace add` and `install ghost@ghost-in-shell
   --scope user`, read back, and its record. Its record is an
   `InstallRecord` of package `ghost` in `install-records/`, written
-  through `plain::record`: the marketplace and plugin it placed, its
+  through `zombie::record`: the marketplace and plugin it placed, its
   profile as `root`, and the `maid` plugin's version it was installed
   with (a value on its plugin item). It is the installer's own, for its uninstall and
   status; the ghost's runtime never reads it. whole-status checks it as
@@ -351,7 +351,7 @@ Verbs, each a shortcut over one Rust command run from the checkout:
   profile, the profile, `<state>/shells/` (backlog
   `installed-cache-upkeep`, that half) and its record.
 - D10. **Flake, environment only.** The dev shell; `chrome-devtools-mcp`
-  and pensieve pinned; `plain-bin` and `ghost-bin`, cargo builds whose
+  and pensieve pinned; `zombie-bin` and `ghost-bin`, cargo builds whose
   sources hold no content or plugin assets; `packages.default` and
   `packages.ghost`, each one Rust install over its content. No
   `writeShellApplication`, `replaceStrings`, manifest or hash in nix.
@@ -362,12 +362,12 @@ Verbs, each a shortcut over one Rust command run from the checkout:
   | binary `maid-core` | `ghost-claude` |
   | placeholder `@maid-core@` | `@ghost-claude@` |
   | subcommand `maid-core map` | `ghost-claude ghost` |
-  | crate and bin `build-tool` | `plain` |
-  | `resources/content/`, `resources/Justfile`, `resources/tests/` | `resources/`, `plain/Justfile`, `plain/tests/` |
-  | `build_tool::install_record` | `plain::record` |
-  | `build_tool::{deploy, whole, stages, harness}` | `plain::{place, status, validate/install/uninstall/check, drive}` |
-  | `shell_claude::config_dir::ConfigDir` | `plain::claude_config::ConfigDir` |
-  | `shell_claude::transcript::project_dir_name` | `plain::claude_config::project_dir_name` |
+  | crate and bin `build-tool` | `zombie` |
+  | `resources/content/`, `resources/Justfile`, `resources/tests/` | `resources/`, `zombie/Justfile`, `zombie/tests/` |
+  | `build_tool::install_record` | `zombie::record` |
+  | `build_tool::{deploy, whole, stages, harness}` | `zombie::{place, status, validate/install/uninstall/check, drive}` |
+  | `shell_claude::config_dir::ConfigDir` | `zombie::claude_config::ConfigDir` |
+  | `shell_claude::transcript::project_dir_name` | `zombie::claude_config::project_dir_name` |
   | `infusion::call::Ctx` | `infusion::call::Infusion` (backlog `ctx-concept-name`) |
   | agent `maid:reflector` | `ghost:reflector` |
   | `plugin/my-harness.json` | the ghost plugin's `.claude-plugin/plugin.json` |
@@ -379,11 +379,11 @@ Verbs, each a shortcut over one Rust command run from the checkout:
 
 - [x] 1. Moves (D1) and paths, Justfiles, flake fileset, project.md
   Layout; the gates pass with no behaviour change.
-- [x] 2. Plain's modules as its concepts; `plain::claude_config` (D2).
+- [x] 2. Zombie's modules as its concepts; `zombie::claude_config` (D2).
 - [x] 3. Renames (D11): `ghost-claude`, `Infusion` (`ghost:reflector` with the plugin, step 6).
-- [x] 4. `plain::stage`, `plain install --prefix`, `plain::profile`;
-  the flake's plain package (D4, D5, D10).
-- [x] 5. Plain uses nothing of the ghost (D3), `ghost-claude validate`
+- [x] 4. `zombie::stage`, `zombie install --prefix`, `zombie::profile`;
+  the flake's zombie package (D4, D5, D10).
+- [x] 5. Zombie uses nothing of the ghost (D3), `ghost-claude validate`
   (D6), external pieces (D3a); the adapter into the ghost's plugin (D7).
 - [x] 6. The ghost: package, reuse, install, record, switch, status,
   uninstall, rollback, `ghost::*` Justfile; the flake's ghost package

@@ -13,9 +13,9 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 ghost = { path = "../../ghost" }
 infusion = { path = "../../infusion" }
-# The plain installer, as a library: Claude Code's config dir, and the
+# The zombie installer, as a library: Claude Code's config dir, and the
 # install the ghost runs when mAId's resources are not there.
-plain = { path = "../../../plain" }
+zombie = { path = "../../../zombie" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # The on-demand carrier's MCP server, on a single-threaded runtime.
@@ -23,6 +23,6 @@ rmcp = { version = "3.12", default-features = false, features = ["server", "macr
 # The tools' argument schemas, as rmcp's tool macros read them.
 schemars = "1"
 tokio = { version = "1", features = ["rt"] }
-# The reuse check stages plain into a scratch dir.
+# The reuse check stages zombie into a scratch dir.
 tempfile = "3"
 

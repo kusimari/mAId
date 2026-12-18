@@ -5,10 +5,10 @@
 
 use super::servers;
 use ghost::installed::{Kind, Origin, Unit};
-use plain::claude_config::ConfigDir;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
+use zombie::claude_config::ConfigDir;
 
 #[derive(Hash)]
 pub struct Records {

@@ -661,7 +661,7 @@ fn saves_that_never_land_lead_to_a_hookup_proposal() {
     );
 }
 
-/// `saves_world`, with writing-style installed in mAId's plugin as plain
+/// `saves_world`, with writing-style installed in mAId's plugin as zombie
 /// ships it.
 fn macro_world() -> TempDir {
     let w = saves_world();

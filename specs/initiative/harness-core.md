@@ -23,11 +23,11 @@ the next, on any base harness, without wrapping it.
   working, what they know and have learned, carried into any shell.
   Without it the shell is a **zombie**: it acts, often well, on instinct
   alone, with no self and nothing learned from last time.
-- **Plain, then the ghost.** The *plain* install puts the person's
+- **Zombie, then the ghost.** The *zombie* install puts the person's
   resources (skills, servers, plugins) into each shell; a reader needs
   nothing of this design to use it, and the shell runs them as they are, a
   zombie with good tools. Installing the ghost adds only the ghost's own
-  plugin, which reads what the plain install placed. The ghost can be
+  plugin, which reads what the zombie install placed. The ghost can be
   switched on and off (everywhere, per project, or for one launch)
   without reinstalling anything.
 - **One ghost, several personas, fused.** Each persona (work, personal,
@@ -275,7 +275,7 @@ shell that does not know it ignores it.
 | `contract` | the contract version the declaration follows; an unknown one is refused, and named | everything |
 
 **What the ghost reads.** The ghost builds itself from what is installed
-in the shell, however it got there (a plain install, another package's
+in the shell, however it got there (a zombie install, another package's
 installer, by hand): the shell's adapter reads the shell's own records of
 what is installed and enabled, and where; the ghost reads each unit's
 declaration from there. A unit whose author declared it is **own**, and
@@ -346,8 +346,8 @@ expected.
    the same way.
 5. **Travel:** a second scratch environment pulls the store and its genome
    shows the new habit; the first environment's bindings are not there.
-6. **Plain only** (the ringmaster's addition, to ratify): with the ghost
-   switched off, a session gets no hook and no genome, and plain's skills
+6. **Zombie only** (the ringmaster's addition, to ratify): with the ghost
+   switched off, a session gets no hook and no genome, and zombie's skills
    still load.
 
 ### The layers behind it
@@ -471,12 +471,12 @@ is named.
 ### The layout
 
 The code is laid out as the concept: one crate per idea, under
-`ghost-in-shell/`, beside the plain installer. Each crate's files are the
+`ghost-in-shell/`, beside the zombie installer. Each crate's files are the
 concept's parts by name.
 
 ```
 resources/                 the person's resources (skills, servers, plugins, overlays)
-plain/                     the plain installer: validate, stage, profile, install, place,
+zombie/                    the zombie installer: validate, stage, profile, install, place,
                            record, uninstall, status; uses nothing of the ghost
 ghost-in-shell/
   ghost/                   what forms the ghost; no shell knowledge
@@ -538,15 +538,15 @@ ghost-in-shell/
 | `shell/claude/src/installed.rs` | Claude Code's installs, from its own records, cached | On Claude Code; this section's decisions |
 | `infusion/src/experience/journal.rs` | the save journal | "On Claude Code", Close |
 | `shell/claude/src/mcp/tools.rs` | the on-demand tools | "On Claude Code" |
-| `plain/src/record.rs` | plain's `InstallRecord` (any package's, the ghost's too) | "Installing and wiring" |
+| `zombie/src/record.rs` | zombie's `InstallRecord` (any package's, the ghost's too) | "Installing and wiring" |
 
-- **Plain and ghost on Claude Code.** The plain install places the `maid`
+- **Zombie and ghost on Claude Code.** The zombie install places the `maid`
   plugin (skills), the MCP servers and the settings. The ghost install
   places the `ghost` plugin. The ghost reads what Claude Code has
   installed and enabled, through the adapter, and the declarations
-  inside it; nothing of the plain install is placed twice. On and off is Claude Code's own
+  inside it; nothing of the zombie install is placed twice. On and off is Claude Code's own
   `claude plugin enable|disable`, a project's settings, or `--settings`
-  for one launch. `just status` reports what plain installed (each item there,
+  for one launch. `just status` reports what zombie installed (each item there,
   registered, runnable); `ghost status` the ghost's view (each bring-in
   declared, its persona, bound, ready), the revision warning and any
   record not understood. The genome names any part's plugin that is
@@ -555,13 +555,13 @@ ghost-in-shell/
   defines what it needs to know (`Installed`: the units a shell has, where,
   enabled or not, with which registered settings); each `shell/<agent>`
   adapter implements it by reading that shell's own formats, and writes
-  what the ghost places. Plain knows nothing of the ghost, and nothing the
+  what the ghost places. Zombie knows nothing of the ghost, and nothing the
   ghost reads depends on which installer placed it.
 - *Decision:* the adapter caches what it derived, keyed on the shell's
   files' modification times, since a shell's config can be large and the
   hooks run on every prompt.
 - *Decision:* each package has its own profile and generations, so the
-  ghost and plain roll back apart; the ghost always reads what is live.
+  ghost and zombie roll back apart; the ghost always reads what is live.
 - *Decision:* a directory marketplace's plugin is read where Claude Code
   runs it (the marketplace dir), not from its registry copy, which lags a
   profile link's move.
@@ -575,11 +575,11 @@ ghost-in-shell/
 - *Decision:* one binary per shell (`shell/claude` builds Claude's) until
   one binary is shown to serve every shell; `infusion` stays shell-free so
   that is a move, not a rewrite.
-- *Decision:* the ghost install reuses plain when Claude Code has this
+- *Decision:* the ghost install reuses zombie when Claude Code has this
   checkout's `maid@maid` (by version, read through the adapter, never an
   installer's record), reuses one the person turned off and says so,
-  and otherwise installs plain from this checkout through `plain` as a
-  library. A plain and ghost revision mismatch warns, never refuses.
+  and otherwise installs zombie from this checkout through `zombie` as a
+  library. A zombie and ghost revision mismatch warns, never refuses.
 
 mAId's part is `mAId`, named by its repository; its memory declares
 persona `personal`. Its session bring-ins are `personal-memory` (package
@@ -601,14 +601,14 @@ same installs run into a directory, and only generations are lost.
 ```
  package   built by                         staged and installed by              into the prefix
  ───────   ────────                         ───────────────────────              ───────────────
- plain     cargo build -p plain             plain install --prefix P             share/maid/marketplace/plugins/maid/
+ zombie    cargo build -p zombie            zombie install --prefix P            share/maid/marketplace/plugins/maid/
                                             (validate resources/, stage,           skills, servers, overlays, manifests
                                             hash, copy)                          bin/<pinned runtimes>
  ghost     cargo build --bin ghost-claude   ghost-claude install --prefix P      bin/ghost-claude
                                             (validate its plugin and the           share/ghost/marketplace/plugins/ghost/
                                             declarations, stage, fill the          plugin.json (the adapter), hooks,
                                             binary's path, hash, copy)             .mcp.json, reflect, reflector
- flake outputs: plain-bin, ghost-bin, default (plain install), ghost (ghost-claude install)
+ flake outputs: zombie-bin, ghost-bin, default (zombie install), ghost (ghost-claude install)
 ```
 
 - **A plugin's version** is the hash of its content (paths, exec bits,
@@ -739,7 +739,7 @@ may bear on the work, whatever the agent loaded earlier.
 ### Installing and wiring (the nix way)
 
 ```
- install (PREFIX)                         wire (plain, per agent)                       its own record
+ install (PREFIX)                         wire (zombie, per agent)                      its own record
  ────────────────                         ───────────────────────                       ──────────────
  nix: invokes the Rust install with       claude plugin marketplace add <dir>            what it placed, for
  PREFIX=$out ────────────────────────────► claude plugin install maid@maid                its own uninstall

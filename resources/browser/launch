@@ -4,13 +4,13 @@
 # the sites on the user's allowlist.
 #
 # The MCP registration (see the browser-mcp-* verbs in
-# plain/Justfile) points the server-launch command at the
+# zombie/Justfile) points the server-launch command at the
 # installed copy, so this runs every time the agent's browser server (re)connects.
 # That is what makes an allowlist edit take effect on the next
 # connection without restarting Chrome: this script re-reads the
 # file each run.
 #
-# Runtime: plain's install puts this script in the profile as
+# Runtime: zombie's install puts this script in the profile as
 # `bin/maid-browser-mcp`, with chrome-devtools-mcp linked beside it when
 # it was given one (nix pins it), and the script puts its own dir first
 # on PATH so that one runs. Without one, PATH as found is used. The agents
@@ -36,7 +36,7 @@ die() { printf 'browser/launch: %s\n' "$*" >&2; exit 1; }
 ALLOWLIST="${MAID_BROWSER_ALLOWLIST:-${XDG_CONFIG_HOME:-$HOME/.config}/maid/browser-allowlist}"
 
 [[ -f "$ALLOWLIST" ]] \
-    || die "no allowlist at $ALLOWLIST — add at least one site pattern (deny-by-default); see: just plain::browser-mcp-allow '<pattern>'"
+    || die "no allowlist at $ALLOWLIST — add at least one site pattern (deny-by-default); see: just zombie::browser-mcp-allow '<pattern>'"
 
 # One --allowedUrlPattern per line — the pattern text passes through
 # un-interpreted; mAId owns no pattern grammar, so the browser is the

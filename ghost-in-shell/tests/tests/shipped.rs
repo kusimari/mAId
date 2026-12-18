@@ -80,17 +80,17 @@ fn shipped_skills_declare_the_contract() {
         }
         // Claude's grants on state dirs go to exactly the skills with
         // files to read there.
-        let granted = plain::reads::STATEFUL_SKILLS.contains(&name.as_str());
+        let granted = zombie::reads::STATEFUL_SKILLS.contains(&name.as_str());
         assert_eq!(granted, !keys.is_empty(), "{name}: STATEFUL_SKILLS");
     }
 }
 
 /// The browser server's manifest and the vendor plugin's overlay declare
-/// the contract, and the overlay needs what plain status checks for.
+/// the contract, and the overlay needs what zombie status checks for.
 #[test]
 fn shipped_servers_and_overlays_declare_the_contract() {
     use ghost::contract::{read, Scope, Slot, Standard};
-    use plain::external::VENDORS;
+    use zombie::external::VENDORS;
     let content = content();
     let declared = |standard, rel: &str| match read(standard, &content.join(rel)) {
         Ok(Slot::Declared(d)) => d,
