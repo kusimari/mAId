@@ -788,6 +788,7 @@ may bear on the work, whatever the agent loaded earlier.
 | 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | merged |
 | 19 | simplify | the core brought to what the design needs (the conformance review's steps 1-10), every feature kept; comments only for decisions; an idiomatic pass; well-maintained libraries for MCP, markdown, dates and atomic writes | 18 | merged |
 | 20 | rewrite | the core rewritten from the design so it is simple to review: adaptation with a save journal (after-tool hook) instead of reading the memory's files; the Claude records reader; whatever else is over its line budget | 19 | merged |
+| 21 | zombie-mode | the concept "plain" becomes "zombie" everywhere: zombie mode registers mAId's AI resources in any agent, ghost mode infuses the harness; `plain/` becomes `zombie/`, `just zombie ...` with `just install` kept as its shortcut | 20 | running |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
@@ -1251,3 +1252,9 @@ this initiative.
   about 8,650 non-test lines under `use_small_heuristics = "Max"` (about
   1,000 of the saving). Paid tests: 10 sessions in stream 20, on the
   user's approval; runs 1 to 5 pass, run 1 also in bypass mode
+- Ruling (user, 2026-12-18): mAId has two modes. **Zombie mode** registers
+  mAId's AI resources (skills, servers, plugins) with any agent, which runs
+  as its vendor shipped it; **ghost mode** infuses the agentic harness. The
+  concept "plain" is renamed "zombie" everywhere (verbs, the `plain/`
+  crate, the docs); `just install` stays as the zombie install's shortcut ·
+  stream 21
