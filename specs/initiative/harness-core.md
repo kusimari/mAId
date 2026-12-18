@@ -1,9 +1,9 @@
 # Initiative: harness-core
 
 - Branch: `initiative/harness-core` (cut from `main` at 0881e13)
-- Status: streams 1-16 merged; every Macro step passes on the real model
-  (the final run, after D-1). PR #60 waits on the user to ratify the
-  briefing's calls, then lands as a squash.
+- Status: streams 1-20 merged (17 dropped); every Macro step passes on the
+  real model (the rewrite's paid runs 1-5). PR #60 waits on the user to
+  ratify the review guide's calls, then lands as a squash.
 
 ## Goal
 
@@ -381,19 +381,19 @@ and plugin surface moved twice during this initiative.
   settled per shell by a test.
 - **One record of the work.** Goal, next step and continuity come from the
   work's own records.
-- **Paid tests:** up to 35 model runs for the initiative (30, raised to 32
-  on 2026-11-20 and to 35 on 2026-12-01).
+- **Paid tests:** 30 model runs at first, raised to 32 (2026-11-20) and 35
+  (2026-12-01), then open on the user's approval (2026-12-06); 44 spent.
 - **Claude Code first.** The other shells are mapped, not built.
-- **Build base.** `ghost-in-shell` (parts, part lists, whole-status, the
-  memory server) is not on `main` yet. It comes in by merging the local
-  `initiative/ghost-in-shell` into this branch: a merge, not a rebase, so
+- **Build base.** Initiative `my-harness` (parts, part lists, whole-status,
+  the memory server) was not on `main`. It came in by merging the local
+  `initiative/my-harness` into this branch (at `f084c53`): a merge, not a rebase, so
   nothing already pushed is rewritten.
 - **Nothing reaches main until the end.** Each stream branches from this
   one and is squash-merged back locally, one commit per stream; stream
   branches are never pushed or reviewed. The only push is this branch,
   once, after every stream has merged and the memory server is pinned to
   its published commit (no local path). Its PR carries everything,
-  `ghost-in-shell` included, and lands on `main` as a squash (user,
+  `my-harness` included, and lands on `main` as a squash (user,
   2026-11-01; it replaced a merge commit).
 - **Finish:** one review brief for the whole initiative, by design area,
   with where to focus first.

@@ -1183,8 +1183,7 @@ store (`ghost::memory`). Its config key `index` is optional: when bound,
 its memory index is at the store joined with the bound `index`, which is
 relative and never leaves the store; the memory then gets candidates, and
 without one it gets none and is still ready and still works (habits are
-written to it; its saves are not found, since the dir its server serves is
-the index's). A reader
+written to it, and its saves are found from the session's save journal). A reader
 takes the path from those values, never a literal. The index is markdown,
 one memory per line, `- [Title](file.md) - hook`, each file relative to
 the index's dir; each memory file has frontmatter `name`, `description`
