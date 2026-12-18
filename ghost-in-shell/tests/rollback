@@ -505,6 +505,14 @@ check "the ghost installed into a profile dir reads its state and a skill declar
 GHOST_PROFILE=$dirghost in2 just ghost uninstall >/dev/null 2>&1
 in2 just zombie::uninstall-skills >/dev/null 2>&1
 
+# ── from a subdirectory of the checkout ─────────────────────────────
+# The mode verbs find their scripts from the checkout, not from where just ran.
+fromsub() { (cd "$here/ghost-in-shell" && inhome just "$@") >"$work/s" 2>&1 || { tail -5 "$work/s"; return 1; }; }
+check "just zombie install claude works from a subdirectory" fromsub zombie install claude
+check "just zombie status works from a subdirectory" fromsub zombie status
+check "just ghost status works from a subdirectory" fromsub ghost status
+check "just ghost install --dry-run works from a subdirectory" fromsub ghost install --dry-run
+
 # With claude and codex off PATH, install and uninstall cannot list the
 # bring-ins, so the install record keeps them as mAId's; the uninstall below,
 # with the CLIs back, still removes them.

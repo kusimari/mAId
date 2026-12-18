@@ -1,9 +1,10 @@
 # Zombie mode: mAId's resources (skills, servers, plugins) registered with
 # each agent, which runs as its vendor shipped it. These verbs operate on
 # $HOME — the claude and codex plugin, and the symlinks kiro and agy read
-# — except `check-skills`, which needs no deployment at all. Recipes
-# invoke from the workspace root (via `[no-cd]`), so `cargo run -p zombie`
-# resolves against the workspace, not this directory.
+# — except `check-skills`, which needs no deployment at all. Recipes run
+# where just was run (`[no-cd]`), so a relative path you pass is taken from
+# there; the scripts and the manifest they run are named from `root`, so
+# every verb works from any directory of the checkout.
 #
 # What the agents use lives in the mAId profile, not the checkout:
 # `install-profile` builds this checkout's flake into it as a new
@@ -13,9 +14,10 @@
 
 import 'env.just'
 
-# zombie from the checkout this Justfile is in, so a clone's recipes build
-# and install the clone.
-zombie := "cargo run --manifest-path " + quote(justfile_directory() / "Cargo.toml") + " -p zombie --release --quiet --"
+# The checkout this Justfile is in, whether it runs as the root's module or
+# with `-f`, so a clone's recipes build and install the clone.
+root := parent_directory(source_directory())
+zombie := "cargo run --manifest-path " + quote(root / "Cargo.toml") + " -p zombie --release --quiet --"
 # A sibling recipe, run where this one was.
 self := just_executable() + " -f " + quote(source_file())
 
@@ -83,13 +85,13 @@ rollback:
 [confirm("This reinstalls mAId several times and leaves no earlier install to roll back to. Continue? (y/N)")]
 [no-cd]
 verify-install:
-    {{ quote(parent_directory(justfile_directory()) / "zombie/tests/verify-install") }}
+    {{ quote(root / "zombie/tests/verify-install") }}
 
 # The same, also asking claude, kiro and codex what they see (9 model calls).
 [confirm("This reinstalls mAId several times, leaves no earlier install to roll back to, and costs API credits (9 model calls). Continue? (y/N)")]
 [no-cd]
 verify-install-paid:
-    {{ quote(parent_directory(justfile_directory()) / "zombie/tests/verify-install") }} --ask-agents
+    {{ quote(root / "zombie/tests/verify-install") }} --ask-agents
 
 # ── the steps ────────────────────────────────────────────────────
 
@@ -109,7 +111,7 @@ uninstall-profile:
 # store path nix would build now equals the one installed.
 [no-cd]
 _profile-is-current:
-    @want=$(nix eval --raw "{{ justfile_directory() }}#default.outPath") || { echo "cannot evaluate this checkout's flake" >&2; exit 1; }; [ "$want" = "$(readlink -f "$MAID_PROFILE")" ] || { echo "the installed profile is not this checkout's build; run: just zombie install (or use verify-skills-isolated)" >&2; exit 1; }
+    @want=$(nix eval --raw {{ quote(root + "#default.outPath") }}) || { echo "cannot evaluate this checkout's flake" >&2; exit 1; }; [ "$want" = "$(readlink -f "$MAID_PROFILE")" ] || { echo "the installed profile is not this checkout's build; run: just zombie install (or use verify-skills-isolated)" >&2; exit 1; }
 
 # Report which generation the profile is on, and its store path.
 [no-cd]
@@ -191,7 +193,7 @@ verify-skills-one name agent="": _profile-is-current
 [confirm("This costs API credits, takes minutes, and repoints your skill links until it finishes. Continue? (y/N)")]
 [no-cd]
 verify-skills-isolated stage *FLAGS:
-    zombie/tests/isolated-verify {{ stage }} {{ FLAGS }}
+    {{ quote(root / "zombie/tests/isolated-verify") }} {{ stage }} {{ FLAGS }}
 
 # Run one kind of skill test across every skill. The five kinds are two
 # axes composed — explicit/implicit reach x announce/recite/perform — and
@@ -273,22 +275,22 @@ harvest-memory *FLAGS:
 # Register the browser-control MCP server (optionally for one agent).
 [no-cd]
 install-browser-mcp agent="":
-    resources/browser/manage install "$MAID_PROFILE/bin/maid-browser-mcp" "{{ agent }}"
+    {{ quote(root / "resources/browser/manage") }} install "$MAID_PROFILE/bin/maid-browser-mcp" "{{ agent }}"
 
 # Remove the browser-control server registration (keeps allowlist).
 [no-cd]
 uninstall-browser-mcp agent="":
-    resources/browser/manage uninstall "$MAID_PROFILE/bin/maid-browser-mcp" "{{ agent }}"
+    {{ quote(root / "resources/browser/manage") }} uninstall "$MAID_PROFILE/bin/maid-browser-mcp" "{{ agent }}"
 
 # Report browser-control registration state and allowlist size.
 [no-cd]
 status-browser-mcp agent="":
-    resources/browser/manage status "$MAID_PROFILE/bin/maid-browser-mcp" "{{ agent }}"
+    {{ quote(root / "resources/browser/manage") }} status "$MAID_PROFILE/bin/maid-browser-mcp" "{{ agent }}"
 
 # Append a site pattern to the allowlist verbatim (hand-edit fallback).
 [no-cd]
 browser-mcp-allow pattern:
-    resources/browser/manage allow "{{ pattern }}"
+    {{ quote(root / "resources/browser/manage") }} allow "{{ pattern }}"
 
 # ATTENDED functional test: drive claude/kiro/codex to open real
 # Chrome via the browser MCP against an isolated allowlist, and confirm
@@ -305,4 +307,4 @@ browser-mcp-allow pattern:
 [confirm("This drives your real Chrome through the coding agents. Chrome must be running with remote debugging enabled. Continue? (y/N)")]
 [no-cd]
 verify-browser-mcp agent="" kiro_agent="":
-    zombie/tests/browser-functional {{ agent }} {{ if kiro_agent != "" { "--kiro-agent=" + kiro_agent } else { "" } }}
+    {{ quote(root / "zombie/tests/browser-functional") }} {{ agent }} {{ if kiro_agent != "" { "--kiro-agent=" + kiro_agent } else { "" } }}
