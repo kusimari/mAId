@@ -267,7 +267,9 @@ shell that does not know it ignores it.
 | `state` | none, or on a memory bring-in the config key of its store (`permanent`); a bring-in that keeps what it learns in persona memory declares none and says so in its `job` | genome, selector, adaptation |
 | `requires` | what must be present for it to be ready | environment |
 | `persona` | on a memory bring-in only: the persona it remembers for; a part's persona is the one its memory declares | genome, route |
-| `index` | optional, on a memory bring-in: a config key `index`, its index file relative to the store (one line per memory: title and hook), read for candidates; without it the memory gets none, is ready and is written to, but its saves are not found, since its server serves the index's dir | expression |
+| `writes` | on a memory bring-in only: the tools that save to it; a call to one is journaled | adaptation |
+| `delete` | on a memory bring-in only: the tool "remove" calls, with the save's path | adaptation |
+| `index` | optional, on a memory bring-in: a config key `index`, its index file relative to the store (one line per memory: title and hook), read for candidates; without it the memory gets none and is still ready, written to, and its saves found from the journal | expression |
 | `repository` | where a change to it is proposed; on a plugin, its standard `repository` field; the plugin's content-hash version stands as its revision, and a proposal carries it with the install date | adaptation |
 | `name` | a plugin's own bring-in name, where the plugin's name is not it (the adapter: `claude-adapter`) | genome |
 | `contract` | the contract version the declaration follows; an unknown one is refused, and named | everything |
@@ -421,7 +423,9 @@ Five things hold across them, and the design follows from them:
 MCP server instructions are not a reliable carrier outside the coding
 CLIs, so the genome never depends on them. Every entry point is also on
 demand: MCP resources and prompts for `genome`, MCP tools for `expression`
-and `adaptation`, a skill and a CLI for all. *(test)* marks behaviour to
+and `adaptation` (on Claude Code, built: the on-demand server's tools
+reach sleep and adaptation as well as expression), a skill and a CLI
+for all. *(test)* marks behaviour to
 settle by a probe before it is built.
 
 **Coding CLIs** (append carriers):
@@ -494,22 +498,25 @@ ghost-in-shell/
                            short form), drift, candidate, fit, select (recall),
                            record (the work's own), here (location), delivery
     experience.rs          the packed session, with experience/source.rs: the
-                           session source a shell hands in
+                           session source a shell hands in, and
+                           experience/journal.rs: the save journal
     sleep.rs               marks
     files.rs               owner-only whole-file writes
-    adaptation.rs          the entry: brief, batch, decisions, with adaptation/: finding
-                           (guards), route, batch (pending, answers), apply, save,
-                           save_origin, removal, moves, memory (writes through its
+    adaptation.rs          the entry: input and brief, with adaptation/: finding,
+                           guards, route, batch, decide, apply, saves (the journal's
+                           saves and remove), moves, memory (writes through its
                            server), ledger
   shell/claude/            Claude Code's adapter: builds the `ghost-claude` binary
-    main.rs                the CLI every carrier calls; Claude's hook output
+    main.rs                the dispatch, Claude's hook output; cli.rs the command line
     hook.rs                Claude's hook input -> the neutral call
-    installed.rs           Claude Code's installs, from its own records, cached
-    transcript.rs          Claude's transcript as the session source; its tool names
-                           normalised (MCP server, file writes)
+    installed.rs           Claude Code's installs, from its own records, cached, with
+                           installed/records.rs and installed/servers.rs
+    transcript.rs          Claude's transcripts, located: the session source;
+                           packer.rs packs their lines
     package.rs, install.rs, reuse.rs, plugins.rs, switch.rs, status.rs,
-    uninstall.rs, rollback.rs, validate.rs   the ghost's install, on/off, status
-    mcp.rs                 the on-demand carrier, through the MCP SDK
+    uninstall.rs, rollback.rs, validate.rs, dry_run.rs   the ghost's install, on/off, status
+    mcp.rs                 the on-demand carrier, with mcp/tools.rs: expression,
+                           sleep, waiting and adaptation, through the MCP SDK
     plugin/                .claude-plugin/plugin.json (the adapter), hooks/hooks.json,
                            .mcp.json, skills/reflect, agents/reflector
   tests/                   every test that spans crates or runs Claude Code;
@@ -529,6 +536,8 @@ ghost-in-shell/
 | `ghost/src/memory.rs` | a memory bring-in: its store, index and files | "The bring-in contract" (state, index) |
 | `infusion/src/{genome,expression,experience,sleep,adaptation}.rs` | the five entry points | Concept, "The five entry points" |
 | `shell/claude/src/installed.rs` | Claude Code's installs, from its own records, cached | On Claude Code; this section's decisions |
+| `infusion/src/experience/journal.rs` | the save journal | "On Claude Code", Close |
+| `shell/claude/src/mcp/tools.rs` | the on-demand tools | "On Claude Code" |
 | `plain/src/record.rs` | plain's `InstallRecord` (any package's, the ghost's too) | "Installing and wiring" |
 
 - **Plain and ghost on Claude Code.** The plain install places the `maid`
@@ -636,9 +645,12 @@ extension points calls which entry point, and how the ghost is wired in.
 ```
 
 On demand, `ghost-claude mcp` serves resource `ghost-in-shell://genome`, prompt
-`genome` and tool `expression`, through the MCP SDK (`rmcp`); a client
-initializes first; the reflect skill and the CLI reach sleep,
-experience and adaptation.
+`genome` and tools `expression`, `sleep`, `waiting`, `adaptation_brief`,
+`adaptation_findings` and `adaptation_decide`, through the MCP SDK (`rmcp`, its
+tool macros), each the entry point the CLI calls; a client initializes first.
+The reflect skill drives close through these tools, naming its session; the
+CLI serves hooks and people. A memory tool call goes through `PostToolUse`
+(`mcp__.*`) to the session's save journal under `<state>/journal/`.
 
 **Start (genome).** *Decision:* no always-loaded rules file; SessionStart
 covers start, resume, clear and compact, and the picture is derived each
@@ -670,17 +682,21 @@ may bear on the work, whatever the agent loaded earlier.
 **Close (sleep, experience, adaptation).**
 
 ```
- reflect skill ─ sleep ──────────────► mark done
-               ─ adaptation ─────────► pack the transcript (said, told, did, touched,
-                                       friction); keep the briefed copy; print the brief
-               ─ ghost:reflector ─────► read-only agent (Read, Grep, Glob): findings as JSON
-               ─ adaptation findings ► guards; "saved in memory" lines; move item; one batch
- you answer ───► adaptation decide ──► habit: the memory server's own write
-                                       skill or harness: a proposal file
-                                       borrowed: a note for its lender; the ledger counts it
+ reflect skill ─ sleep tool ───────────► mark done
+               ─ adaptation_brief ─────► pack the transcript; keep the briefed copy; the
+                                         brief, with the journal's saves
+               ─ ghost:reflector ──────► read-only agent (Read, Grep, Glob): findings as JSON
+               ─ adaptation_findings ──► guards; the saves, numbered; move item; one batch
+ you answer ───► adaptation_decide ────► habit: the memory server's own write
+                                         remove: the memory's declared delete, the save's path
+                                         skill or harness: a proposal file
+                                         borrowed: a note for its lender; the ledger counts it
 ```
 
 *Decisions:*
+- *Decision (user's, 2026-12-18):* reflection runs over the ghost's own MCP
+  tools, not shell commands, so no permission rule on commands stands
+  between the person and their batch;
 - nothing depends on an end event; SessionEnd only marks;
 - the guards are code: every quote found word for word in the briefed
   copy, a habit's in the person's own words, at most 10 findings, borrowed
@@ -694,7 +710,8 @@ may bear on the work, whatever the agent loaded earlier.
 - *Decision (user's, 2026-12-02): saves are not gated in the session.*
   The agent saves through the memory's own interface whenever it decides,
   and reflection after sleep is where memory is judged: the close batch
-  lists each save (found in the transcript), offers to remove one through
+  lists each save (from the session's save journal; a write to the
+  memory's own index is context, not a save), offers to remove one through
   the memory's own write, and the reflector may propose changes to the
   memory's hookup (its declaration, the genome's wording, a permission
   rule) or to the memory itself, routed like any nature finding; the
@@ -770,7 +787,7 @@ may bear on the work, whatever the agent loaded earlier.
 | 17 | held-saves | a memory the agent would save mid-session is held until the person's yes, asked at any time; a setting lets saves land implicitly later | 16 | dropped: superseded by 18; branch kept for reference |
 | 18 | reflect-on-saves | reflection judges what went to memory: the batch lists each save and offers to remove it through the memory's own write; the reflector judges saves and may propose changes to the memory's hookup or the memory itself; the ledger counts saves kept and removed | 16 | merged |
 | 19 | simplify | the core brought to what the design needs (the conformance review's steps 1-10), every feature kept; comments only for decisions; an idiomatic pass; well-maintained libraries for MCP, markdown, dates and atomic writes | 18 | merged |
-| 20 | rewrite | the core rewritten from the design so it is simple to review: adaptation with a save journal (after-tool hook) instead of reading the memory's files; the Claude records reader; whatever else is over its line budget | 19 | running |
+| 20 | rewrite | the core rewritten from the design so it is simple to review: adaptation with a save journal (after-tool hook) instead of reading the memory's files; the Claude records reader; whatever else is over its line budget | 19 | merged |
 | 12 | ghost-package | the plain install and the ghost install split: the ghost as its own Claude plugin and install, on/off, `ghost status`; with D3: a Rust staging step builds each package, install is a PREFIX copy, the flake only runs build and install | 14 | merged |
 | 13 | ghost-in-shell-layout | the crates `ghost`, `infusion`, `shell/claude` and `tests` under `ghost-in-shell/`, laid out as the concept; no behaviour change | 10 | merged |
 | 14 | live-shell | the ghost builds itself from the environment: `ghost` defines `Installed`, `shell/claude` implements it from Claude Code's own records (plugins, enabled, MCP registrations), cached; declarations gain `persona` (on memory), `repository`, `contract`; own or borrowed by declaration; the ghost stops reading part lists | 13 | merged |
@@ -1227,3 +1244,10 @@ this initiative.
   and delete tools), not from knowing where the memory stores its index.
   Memory is always persona memory; "a bring-in's own memory" is gone from
   the design · stream 20
+- Rulings (user, 2026-12-06 and 2026-12-18, stream 20): "made here" means
+  the memory's `memory_create`; "remove" also takes the index line out; the
+  save's origin label goes; reflection runs over the ghost's own MCP
+  tools; the memory's index writes are no saves; the size is accepted at
+  about 8,650 non-test lines under `use_small_heuristics = "Max"` (about
+  1,000 of the saving). Paid tests: 10 sessions in stream 20, on the
+  user's approval; runs 1 to 5 pass, run 1 also in bypass mode
