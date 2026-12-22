@@ -227,7 +227,7 @@ presence/order, confirm the new subsections don't trip it.
 
 ### Smoke / install — symlink resolution
 
-`just install` then `just status` confirms the kdevkit
+`just zombie install` then `just zombie status` confirms the kdevkit
 symlinks still resolve after the content edits. The
 build-tool's `structural_install_to_real_directory_layout`
 integration test covers the install round-trip in the
@@ -470,8 +470,8 @@ new fixture. No Rust touched.
 - [x] **Quality Gate** — `just fmt-check && just lint &&
   just check` (no-ops for markdown but must stay green).
 - [x] **Test Gate** — `just test` (build-tool unit suite +
-  structural install test; all green). `just install` then
-  `just status` to confirm kdevkit symlinks resolve.
+  structural install test; all green). `just zombie install` then
+  `just zombie status` to confirm kdevkit symlinks resolve.
 - [x] **Code Review Gate** — host-native `/code-review` on the
   green diff (project.md + diff; no feature spec), threshold
   70, hard-stop, retry-budget 2.
@@ -484,7 +484,7 @@ new fixture. No Rust touched.
   intent; interviews.md for contract; the fixture for
   plumbing). Hand off to user for PR review. (PR #25.)
 - [x] **Justfile `install *FLAGS` passthrough (amendment).**
-  Forward flags so `just install --force` reaches the
+  Forward flags so `just zombie install --force` reaches the
   build-tool's already-implemented `--force`. Quality + Test
   gates re-run green; folded into PR #25. See Decision Log.
 

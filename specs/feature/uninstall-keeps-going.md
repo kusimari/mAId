@@ -8,7 +8,7 @@
 
 ## Feature Brief
 
-`just uninstall` removes everything mAId installed even when it must
+`just zombie uninstall` removes everything mAId installed even when it must
 leave one location alone, and the docs describe the plugin-era verbs.
 Both from the initiative briefing's defects.
 
@@ -37,14 +37,14 @@ Part of initiative: [[installable]]
 
 ## Requirements
 
-- When `just uninstall` meets a location it must leave alone (a
+- When `just zombie uninstall` meets a location it must leave alone (a
   foreign link, or a real dir or file, at a path mAId manages), it
   still removes the browser MCP registration and, with no agent named,
   the profile. It reports the location and exits non-zero at the end,
-  as `just install` does.
-- With nothing left alone, `just uninstall` behaves as before: every
+  as `just zombie install` does.
+- With nothing left alone, `just zombie uninstall` behaves as before: every
   step runs and it exits 0.
-- The one-line descriptions of `just uninstall`, `just status`, the
+- The one-line descriptions of `just zombie uninstall`, `just zombie status`, the
   skills verbs and the browser-MCP group say what they do today: the
   skills verbs also install, remove and report the claude/codex plugin,
   and the browser-MCP verbs do not skip on a missing nix.
@@ -53,10 +53,10 @@ Part of initiative: [[installable]]
 
 - **Before/after in a temp HOME** (free, by hand): a real dir at
   `.gemini/config/skills` and a stand-in profile file. Before the fix
-  `just uninstall` stops after the skills step with the profile still
+  `just zombie uninstall` stops after the skills step with the profile still
   there. After it, the MCP and profile steps run, the profile is gone,
   and the exit code is 1.
-- **Macro test** (`just verify-install`, free): step 6's uninstall
+- **Macro test** (`just zombie verify-install`, free): step 6's uninstall
   still exits 0 on the real machine and reinstalls.
 - `just ci` green (no Rust behaviour changes; one doc comment).
 
@@ -81,7 +81,7 @@ agent CLIs, which the temp-HOME check above already is.
 - [x] `fix(install)`: root `uninstall` keeps going; before/after check
   in a temp HOME.
 - [x] `docs(install)`: the four stale descriptions.
-- [x] Gates: `just ci`, code review, `just verify-install`.
+- [x] Gates: `just ci`, code review, `just zombie verify-install`.
 
 ## Session Log
 

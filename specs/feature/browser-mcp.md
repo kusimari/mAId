@@ -283,7 +283,7 @@ decoupled from the browser's pattern grammar as it evolves.
   — generic/public wording, the tool list, the
   snapshot→act→verify loop, the allowlist guardrail, and the
   attended-use safety posture. (Rides existing registry; verify
-  with `just status` that the symlink resolves it.)
+  with `just zombie status` that the symlink resolves it.)
 - [x] **Launcher.** Add the POSIX-shell launcher: resolve
   allowlist path (default + env override), parse patterns,
   deny-by-default on empty, build enforced-allow flags, exec the

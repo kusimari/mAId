@@ -34,17 +34,17 @@ Part of initiative: [[installable]]
 
 ## Requirements
 
-- After `just install`, a new kiro session lists each mAId skill
+- After `just zombie install`, a new kiro session lists each mAId skill
   (`kdevkit`, `kyodakit`, `notes`, ...) among its skills, next to the
   user's own kiro skills, and can use one when a task calls for it.
 - The user's own entries in kiro's skills dir survive install and
   uninstall. One with the same name as a mAId skill is kept and
   reported, never replaced.
 - The steering link an earlier mAId install left is removed by
-  install, and reported by `just status` until then. Anything else in
+  install, and reported by `just zombie status` until then. Anything else in
   kiro's steering dir is left alone.
-- `just status kiro` shows one line per mAId skill in kiro's skills
-  dir. `just uninstall kiro` removes exactly those links.
+- `just zombie status kiro` shows one line per mAId skill in kiro's skills
+  dir. `just zombie uninstall kiro` removes exactly those links.
 - A skill added or removed in a later install (or a rollback) shows up
   or goes in kiro on that install.
 
@@ -68,7 +68,7 @@ In a fake `$HOME` against a fake profile with two skills:
 ### Free checks against the real CLI
 
 - Done in planning (see Session Log): kiro's ACP `session/new` reports
-  its skills with no model call. Used again after `just install` from
+  its skills with no model call. Used again after `just zombie install` from
   this worktree: mAId's six skills listed, the old steering link gone,
   the user's own skills still listed.
 
@@ -114,7 +114,7 @@ The old link is reaped the way plugin agents' old links already are:
 - [x] Registry row, `LEGACY_LINKS`, shared `reap`, Symlinks reaping on
   install / uninstall / status; unit tests above. `just ci` green.
 - [x] `isolated-verify`, README, `project.md`.
-- [x] `just install` from this worktree; ACP listing and `just status`
+- [x] `just zombie install` from this worktree; ACP listing and `just zombie status`
   checked; Session Log records both.
 - [x] Move `verify-install`'s kiro check to the new link (the branch
   is already on install-rollback).
@@ -122,8 +122,8 @@ The old link is reaped the way plugin agents' old links already are:
 - *Risk note (accepted):* the tool that manages `~/.kiro/skills` may
   prune entries it did not write when it syncs. Not checked (it has no
   dry run here).
-  If it does, kiro loses mAId's skills until the next `just install`,
-  and `just status` shows them missing.
+  If it does, kiro loses mAId's skills until the next `just zombie install`,
+  and `just zombie status` shows them missing.
 
 ## Session Log
 
